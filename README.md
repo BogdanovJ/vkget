@@ -148,6 +148,8 @@ Each push to `main` (except pin-only / docs-only commits) publishes `linux/arm64
 
 `:latest` is only a convenience tag. The cluster pin is `images.newTag` in `k8s/kustomization.yaml`. Publish updates that pin after a successful push; Flux reconcile is the rollout (`kubectl rollout restart` is not how you pick up a new `:latest`).
 
+**GHCR tidy-up:** after each successful Publish (and weekly), the GHCR cleanup workflow keeps the newest **3** versions of `vkget` and `vkget-vpn-gateway` and deletes older ones. Run it manually from Actions → **GHCR cleanup** if you want a one-off purge (optional `keep` input, default 3). Each package must be linked to this repository under the package’s settings so `GITHUB_TOKEN` can delete versions.
+
 1. Merge to `main` (or let auto-merge land a dependency PR) and wait for Publish.
 2. Confirm `/system` shows the same IMAGE SHA as the pin in `k8s/kustomization.yaml`.
 3. Create the MariaDB database/user with `sql/bootstrap.sql`.

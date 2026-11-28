@@ -1,0 +1,39 @@
+name: GHCR cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Newest versions to keep per package
+        required: false
+        default: "3"
+  schedule:
+    # Weekly Monday 07:15 UTC — catch anything Publish missed
+    - cron: "15 7 * * 1"
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+
+permissions:
+  packages: write
+  contents: read
+
+jobs:
+  cleanup:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - vkget
+          - vkget-vpn-gateway
+    steps:
+      - name: Delete old package versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ matrix.package }}
+          package-type: container
+          min-versions-to-keep: ${{ github.event.inputs.keep || 3 }}
+          # Package must be linked to this repo (GHCR package → Package settings →
+          # Manage Actions access / Connect repository) for GITHUB_TOKEN deletes.
