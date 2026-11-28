@@ -133,9 +133,9 @@ It does not upgrade binaries in the running pod.
 
 **Automated updates**
 
-Dependabot opens weekly PRs for pip, GitHub Actions, and Docker base images. A daily workflow checks yt-dlp and microsocks releases and opens a PR when Dockerfile pins are behind. Dependency PRs auto-merge when the Test workflow is green (enable **Allow auto-merge** on the repo, and require the Test check on `main`).
+Dependabot opens weekly **grouped** PRs (one per ecosystem: pip, Actions, each Docker context). A daily workflow checks yt-dlp and microsocks releases and opens a PR when Dockerfile pins are behind. Dependency PRs auto-merge when the **pytest** check is green (enable **Allow auto-merge** on the repo, and require the `pytest` status check on `main`).
 
-On merge to `main`, Publish builds arm64 images to GHCR, then commits both `newTag` values in `k8s/kustomization.yaml` to that short SHA so Flux rolls out. Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, and wait for Publish + the pin commit.
+On merge to `main`, Publish builds arm64 images to GHCR (only one Publish runs at a time; newer pushes cancel older ones), then commits both `newTag` values in `k8s/kustomization.yaml` to that short SHA so Flux rolls out. Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, and wait for Publish + the pin commit.
 
 `/healthz` stays a cheap liveness probe and does not call GitHub.
 

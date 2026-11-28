@@ -8,6 +8,11 @@ on:
       - "k8s/kustomization.yaml"
       - "**.md"
 
+concurrency:
+  # One publish at a time; a newer push cancels an older in-flight build.
+  group: publish-main
+  cancel-in-progress: true
+
 permissions:
   contents: write
   packages: write
@@ -79,19 +84,36 @@ jobs:
           pin="$(echo '${{ github.sha }}' | cut -c1-7)"
           file=k8s/kustomization.yaml
 
-          awk -v pin="$pin" '
-            /^[[:space:]]*newTag:/ { sub(/newTag:.*/, "newTag: " pin) }
-            { print }
-          ' "$file" > "${file}.tmp"
-          mv "${file}.tmp" "$file"
-
-          if git diff --quiet -- "$file"; then
-            echo "kustomization already pinned to ${pin}"
-            exit 0
-          fi
-
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$file"
-          git commit -m "chore: pin images to ${pin} [skip ci]"
-          git push
+
+          # Re-read main each attempt so a concurrent merge cannot reject the pin.
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+
+            awk -v pin="$pin" '
+              /^[[:space:]]*newTag:/ { sub(/newTag:.*/, "newTag: " pin) }
+              { print }
+            ' "$file" > "${file}.tmp"
+            mv "${file}.tmp" "$file"
+
+            if git diff --quiet -- "$file"; then
+              echo "kustomization already pinned to ${pin}"
+              exit 0
+            fi
+
+            git add "$file"
+            git commit -m "chore: pin images to ${pin} [skip ci]"
+
+            if git push origin HEAD:main; then
+              echo "Pinned images to ${pin}"
+              exit 0
+            fi
+
+            echo "Pin push rejected (attempt ${attempt}); retrying…"
+            sleep $((attempt * 2))
+          done
+
+          echo "Failed to push image pin after retries" >&2
+          exit 1
