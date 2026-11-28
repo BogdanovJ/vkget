@@ -36,7 +36,9 @@ Retention deletes only a file path vkget stored on a completed download. The SUB
 
 ## Database
 
-Use the existing MariaDB instance with a dedicated database/user named `vkget`.
+Use the existing MariaDB instance with a dedicated database/user named `vkget` (`sql/bootstrap.sql`).
+
+vkget does not purge catalogue rows. File retention only deletes recorded files and marks those rows `EXPIRED` so the same video is not downloaded again. Subscriptions, history, filtered/ignored entries, and VPN profile metadata stay in MariaDB; at this size that is intentional and fine to leave as-is.
 
 ## Cookies
 
@@ -131,28 +133,29 @@ It does not upgrade binaries in the running pod.
 - `UPDATE` — GitHub has a newer release than this image
 - `TIMEOUT` / `ERROR` — the live `yt-dlp --version` probe failed. That is not an update. On a small ARM node the zipapp can exceed the probe window; vkget then uses `YTDLP_VERSION` baked into the image.
 
-**Automated updates**
+**Automated updates (hands-off)**
 
-Dependabot opens weekly **grouped** PRs (one per ecosystem: pip, Actions, each Docker context). A daily workflow checks yt-dlp and microsocks releases and opens a PR when Dockerfile pins are behind. Dependency PRs auto-merge when the **pytest** check is green (enable **Allow auto-merge** on the repo, and require the `pytest` status check on `main`).
+When dependencies change and app code does not, you do not need to touch the cluster:
 
-On merge to `main`, Publish builds arm64 images to GHCR (only one Publish runs at a time; newer pushes cancel older ones), then commits both `newTag` values in `k8s/kustomization.yaml` to that short SHA so Flux rolls out. Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, and wait for Publish + the pin commit.
+1. Dependabot opens weekly **grouped** PRs (pip, GitHub Actions, each Docker context). A daily job bumps Dockerfile pins for yt-dlp and microsocks when newer releases exist.
+2. Those PRs auto-merge once the **`pytest`** check is green (repo: Allow auto-merge; branch protection on `main` requires `pytest`).
+3. Publish builds `linux/arm64` images to GHCR (`:latest` plus `:<short-sha>` for both `vkget` and `vkget-vpn-gateway`). Only one Publish runs at a time.
+4. Publish then sets both `images.newTag` values in `k8s/kustomization.yaml` to that short SHA. Flux reconciles that pin — that is the rollout. Do not edit the Deployment `image:` field and do not `kubectl rollout restart` to pick up `:latest`.
+5. GHCR cleanup keeps the newest **3** versions of each package and deletes older ones (after Publish, weekly, or Actions → **GHCR cleanup**). Link both packages to this repository under each package’s settings so deletes work.
+
+Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, wait for Publish + the pin commit.
 
 `/healthz` stays a cheap liveness probe and does not call GitHub.
 
 ## Deploy
 
-Each push to `main` (except pin-only / docs-only commits) publishes `linux/arm64` images as:
+`:latest` is only a convenience tag. The cluster pin is always `images.newTag` in `k8s/kustomization.yaml` (both images, same short SHA).
 
-- `ghcr.io/bogdanovj/vkget:latest` and `ghcr.io/bogdanovj/vkget-vpn-gateway:latest` (moving pointers)
-- `ghcr.io/bogdanovj/vkget:<short-sha>` and `ghcr.io/bogdanovj/vkget-vpn-gateway:<short-sha>` (immutable)
+**Day-to-day:** merge to `main` (or let auto-merge land a dependency PR), wait for Publish, confirm `/system` IMAGE SHA matches the pin. Flux does the rest.
 
-`:latest` is only a convenience tag. The cluster pin is `images.newTag` in `k8s/kustomization.yaml`. Publish updates that pin after a successful push; Flux reconcile is the rollout (`kubectl rollout restart` is not how you pick up a new `:latest`).
+**First-time cluster setup:**
 
-**GHCR tidy-up:** after each successful Publish (and weekly), the GHCR cleanup workflow keeps the newest **3** versions of `vkget` and `vkget-vpn-gateway` and deletes older ones. Run it manually from Actions → **GHCR cleanup** if you want a one-off purge (optional `keep` input, default 3). Each package must be linked to this repository under the package’s settings so `GITHUB_TOKEN` can delete versions.
-
-1. Merge to `main` (or let auto-merge land a dependency PR) and wait for Publish.
-2. Confirm `/system` shows the same IMAGE SHA as the pin in `k8s/kustomization.yaml`.
-3. Create the MariaDB database/user with `sql/bootstrap.sql`.
-4. Create SOPS secrets from the examples in `k8s/`.
-5. Set the storage node selector in `k8s/deployment.yaml`.
-6. Apply with Flux/Kustomize.
+1. Create the MariaDB database/user with `sql/bootstrap.sql`.
+2. Create SOPS secrets from the examples in `k8s/`.
+3. Set the storage node selector in `k8s/deployment.yaml`.
+4. Apply with Flux/Kustomize pointing at this repo’s `k8s/`.
