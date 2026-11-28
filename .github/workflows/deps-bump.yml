@@ -1,0 +1,80 @@
+name: Dependency bump
+
+on:
+  schedule:
+    # Daily 06:00 UTC
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check yt-dlp and microsocks releases
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          current_ytdlp=$(sed -n 's/^ARG YTDLP_VERSION=//p' Dockerfile | head -1)
+          latest_ytdlp=$(gh api repos/yt-dlp/yt-dlp/releases/latest --jq .tag_name)
+          echo "current_ytdlp=${current_ytdlp}" >> "$GITHUB_OUTPUT"
+          echo "latest_ytdlp=${latest_ytdlp}" >> "$GITHUB_OUTPUT"
+
+          current_microsocks=$(sed -n 's/^ARG MICROSOCKS_VERSION=//p' vpn-gateway/Dockerfile | head -1)
+          latest_microsocks=$(gh api repos/rofl0r/microsocks/releases/latest --jq .tag_name | sed 's/^v//')
+          echo "current_microsocks=${current_microsocks}" >> "$GITHUB_OUTPUT"
+          echo "latest_microsocks=${latest_microsocks}" >> "$GITHUB_OUTPUT"
+
+          changed=false
+          summary=""
+
+          if [ -n "$latest_ytdlp" ] && [ "$latest_ytdlp" != "$current_ytdlp" ]; then
+            sed -i "s/^ARG YTDLP_VERSION=.*/ARG YTDLP_VERSION=${latest_ytdlp}/" Dockerfile
+            if grep -q 'currently `' README.md; then
+              sed -i "s/currently \`[0-9.]*\`/currently \`${latest_ytdlp}\`/" README.md
+            fi
+            changed=true
+            summary="${summary}yt-dlp ${current_ytdlp} → ${latest_ytdlp}; "
+            echo "Bumping yt-dlp: ${current_ytdlp} → ${latest_ytdlp}"
+          else
+            echo "yt-dlp already at ${current_ytdlp}"
+          fi
+
+          if [ -n "$latest_microsocks" ] && [ "$latest_microsocks" != "$current_microsocks" ]; then
+            sed -i "s/^ARG MICROSOCKS_VERSION=.*/ARG MICROSOCKS_VERSION=${latest_microsocks}/" vpn-gateway/Dockerfile
+            changed=true
+            summary="${summary}microsocks ${current_microsocks} → ${latest_microsocks}; "
+            echo "Bumping microsocks: ${current_microsocks} → ${latest_microsocks}"
+          else
+            echo "microsocks already at ${current_microsocks}"
+          fi
+
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          echo "summary=${summary}" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update pull request
+        if: steps.versions.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ github.token }}
+          commit-message: "chore: bump pinned binary versions"
+          branch: chore/deps-bump
+          delete-branch: true
+          title: "chore: bump pinned binary versions"
+          labels: dependencies
+          body: |
+            Automated bump of Dockerfile-pinned binaries:
+
+            - ${{ steps.versions.outputs.summary }}
+
+            Tests must pass; auto-merge will land this on `main`, Publish
+            pushes GHCR images, then the pin step updates `k8s/kustomization.yaml`
+            for Flux.
