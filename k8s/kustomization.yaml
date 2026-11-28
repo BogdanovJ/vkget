@@ -13,10 +13,10 @@ resources:
 #  - secret.sops.yaml
 #  - cookies-secret.sops.yaml
 
-# Pin both images to the same short git SHA after Actions publishes it.
-# Leave latest until that SHA exists on GHCR.
+# Reference only — production pins live in BogdanovJ/homeLab (Renovate).
+# If you apply this tree locally, set both tags to the same published short SHA.
 images:
   - name: ghcr.io/bogdanovj/vkget
-    newTag: f44e245
+    newTag: 56c48b0
   - name: ghcr.io/bogdanovj/vkget-vpn-gateway
-    newTag: f44e245
+    newTag: 56c48b0
