@@ -140,22 +140,24 @@ When dependencies change and app code does not, you do not need to touch the clu
 1. Dependabot opens weekly **grouped** PRs (pip, GitHub Actions, each Docker context). A daily job bumps Dockerfile pins for yt-dlp and microsocks when newer releases exist.
 2. Those PRs auto-merge once the **`pytest`** check is green (repo: Allow auto-merge; branch protection on `main` requires `pytest`).
 3. Publish builds `linux/arm64` images to GHCR (`:latest` plus `:<short-sha>` for both `vkget` and `vkget-vpn-gateway`). Only one Publish runs at a time.
-4. Publish then sets both `images.newTag` values in `k8s/kustomization.yaml` to that short SHA. Flux reconciles that pin — that is the rollout. Do not edit the Deployment `image:` field and do not `kubectl rollout restart` to pick up `:latest`.
+4. **homeLab** Renovate sees the new GHCR tags/digests, updates `apps/vkget` image pins (tag+digest, same pattern as media-agent), and automerges. Flux on the cluster applies homeLab — that is the rollout. Do not rely on untagged `:latest` in the Deployment, and do not `kubectl rollout restart` to pick up a moved `:latest`.
 5. GHCR cleanup keeps the newest **3** versions of each package and deletes older ones (after Publish, weekly, or Actions → **GHCR cleanup**). Link both packages to this repository under each package’s settings so deletes work.
 
-Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, wait for Publish + the pin commit.
+Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
 
 `/healthz` stays a cheap liveness probe and does not call GitHub.
 
 ## Deploy
 
-`:latest` is only a convenience tag. The cluster pin is always `images.newTag` in `k8s/kustomization.yaml` (both images, same short SHA).
+Production GitOps lives in **[BogdanovJ/homeLab](https://github.com/BogdanovJ/homeLab)** (`apps/vkget`). This repo’s [`k8s/`](k8s/) tree is a reference/bootstrap example only — Flux does not deploy the cluster from it.
 
-**Day-to-day:** merge to `main` (or let auto-merge land a dependency PR), wait for Publish, confirm `/system` IMAGE SHA matches the pin. Flux does the rest.
+Cluster pins are explicit tag+digest lines in homeLab, e.g. `ghcr.io/bogdanovj/vkget:<short-sha>@sha256:…`. Renovate keeps those current after each Publish.
 
-**First-time cluster setup:**
+**Day-to-day:** merge to `main` here (or let auto-merge land a dependency PR), wait for Publish on GHCR, then Renovate + Flux on homeLab. Confirm `/system` IMAGE SHA matches the homeLab pin.
+
+**First-time / reference manifests in this repo:**
 
 1. Create the MariaDB database/user with `sql/bootstrap.sql`.
-2. Create SOPS secrets from the examples in `k8s/`.
-3. Set the storage node selector in `k8s/deployment.yaml`.
-4. Apply with Flux/Kustomize pointing at this repo’s `k8s/`.
+2. Create SOPS secrets from the examples in `k8s/` (or homeLab equivalents).
+3. Set the storage node selector.
+4. Apply via homeLab Flux (`apps/vkget`), not by expecting this repo’s `kustomization.yaml` `newTag` to drive production.

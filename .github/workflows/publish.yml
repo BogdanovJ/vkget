@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      # Pin-only commits must not rebuild / re-pin in a loop.
       - "k8s/kustomization.yaml"
       - "**.md"
 
@@ -14,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
   packages: write
 
 jobs:
@@ -22,9 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          # Need a token that can push the pin commit back to main.
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/setup-qemu-action@v4
 
@@ -76,44 +72,3 @@ jobs:
             VKGET_GIT_SHA=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Pin Flux image tags to this build
-        run: |
-          set -euo pipefail
-          # Must match docker/metadata-action type=sha,format=short (7 chars).
-          pin="$(echo '${{ github.sha }}' | cut -c1-7)"
-          file=k8s/kustomization.yaml
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # Re-read main each attempt so a concurrent merge cannot reject the pin.
-          for attempt in 1 2 3 4 5; do
-            git fetch origin main
-            git reset --hard origin/main
-
-            awk -v pin="$pin" '
-              /^[[:space:]]*newTag:/ { sub(/newTag:.*/, "newTag: " pin) }
-              { print }
-            ' "$file" > "${file}.tmp"
-            mv "${file}.tmp" "$file"
-
-            if git diff --quiet -- "$file"; then
-              echo "kustomization already pinned to ${pin}"
-              exit 0
-            fi
-
-            git add "$file"
-            git commit -m "chore: pin images to ${pin} [skip ci]"
-
-            if git push origin HEAD:main; then
-              echo "Pinned images to ${pin}"
-              exit 0
-            fi
-
-            echo "Pin push rejected (attempt ${attempt}); retrying…"
-            sleep $((attempt * 2))
-          done
-
-          echo "Failed to push image pin after retries" >&2
-          exit 1
