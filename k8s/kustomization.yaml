@@ -17,6 +17,6 @@ resources:
 # Leave latest until that SHA exists on GHCR.
 images:
   - name: ghcr.io/bogdanovj/vkget
-    newTag: latest
+    newTag: f44e245
   - name: ghcr.io/bogdanovj/vkget-vpn-gateway
-    newTag: latest
+    newTag: f44e245
