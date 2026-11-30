@@ -75,7 +75,7 @@ jobs:
 
             - ${{ steps.versions.outputs.summary }}
 
-            Tests must pass; auto-merge will land this on `main`, then
+            Tests must pass; auto-merge lands this on `main`, then
             Publish pushes GHCR images. homeLab Renovate owns the cluster
             image tag+digest updates for Flux.
 

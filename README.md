@@ -135,13 +135,12 @@ It does not upgrade binaries in the running pod.
 
 **Automated updates (hands-off)**
 
-When dependencies change and app code does not, you do not need to touch the cluster:
+Four pieces only — Dependabot config plus three Actions workflows (`test`, `publish`, `deps-bump`) and a small `auto-merge` helper:
 
-1. Dependabot opens weekly **grouped** PRs (pip, GitHub Actions, each Docker context). A daily job bumps Dockerfile pins for yt-dlp and microsocks when newer releases exist.
-2. Those PRs auto-merge once the **`pytest`** check is green (repo: Allow auto-merge; branch protection on `main` requires `pytest`).
-3. Publish builds `linux/arm64` images to GHCR (`:latest` plus `:<short-sha>` for both `vkget` and `vkget-vpn-gateway`). Only one Publish runs at a time.
-4. **homeLab** Renovate sees the new GHCR tags/digests, updates `apps/vkget` image pins (tag+digest, same pattern as media-agent), and automerges. Flux on the cluster applies homeLab — that is the rollout. Do not rely on untagged `:latest` in the Deployment, and do not `kubectl rollout restart` to pick up a moved `:latest`.
-5. GHCR cleanup keeps the newest **3** versions of each package and deletes older ones (after Publish, weekly, or Actions → **GHCR cleanup**). Link both packages to this repository under each package’s settings so deletes work.
+1. Dependabot opens weekly **grouped** PRs (pip, GitHub Actions, each Docker context). A daily **Dependency bump** job opens a PR when Dockerfile pins for yt-dlp / microsocks are behind.
+2. **Auto-merge** enables squash auto-merge on those PRs once **`pytest`** is green (repo: Allow auto-merge; branch protection requires `pytest`; Settings → Actions → General → allow Actions to create/approve PRs).
+3. **Publish** builds `linux/arm64` images to GHCR (`:latest` + `:<short-sha>`), then keeps the newest **3** versions of each package (also runs weekly / manual cleanup-only via workflow_dispatch).
+4. **homeLab** Renovate updates `apps/vkget` image tag+digest pins; Flux rolls the cluster. Do not use untagged `:latest` in the Deployment.
 
 Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.11.23`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
 
