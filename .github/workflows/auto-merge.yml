@@ -7,12 +7,12 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  # Needed to squash-merge PRs that touch workflow files (Actions bumps).
-  workflows: write
 
 jobs:
   enable:
     # Dependabot PRs and the scheduled deps-bump branch.
+    # PRs that only change workflow files may still need a manual merge
+    # (GITHUB_TOKEN cannot always alter workflows).
     if: >
       github.event.pull_request.draft == false &&
       (

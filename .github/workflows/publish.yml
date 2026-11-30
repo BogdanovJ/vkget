@@ -6,9 +6,21 @@ on:
     paths-ignore:
       - "k8s/kustomization.yaml"
       - "**.md"
+  # Weekly tidy if nothing published that week
+  schedule:
+    - cron: "15 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Also build and push images (not just GHCR cleanup)
+        type: boolean
+        default: false
+      keep:
+        description: Newest GHCR versions to keep per package
+        required: false
+        default: "3"
 
 concurrency:
-  # One publish at a time; a newer push cancels an older in-flight build.
   group: publish-main
   cancel-in-progress: true
 
@@ -18,6 +30,9 @@ permissions:
 
 jobs:
   publish:
+    if: >
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == true)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,3 +87,64 @@ jobs:
             VKGET_GIT_SHA=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  cleanup:
+    needs: publish
+    # After a successful publish, or on schedule/manual cleanup-only runs.
+    if: |
+      always() && (
+        (github.event_name == 'push' && needs.publish.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.publish == true && needs.publish.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.publish != true) ||
+        github.event_name == 'schedule'
+      )
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - vkget
+          - vkget-vpn-gateway
+    steps:
+      - name: Keep newest GHCR versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ matrix.package }}
+          KEEP: ${{ github.event.inputs.keep || '3' }}
+        run: |
+          set -euo pipefail
+          # User/org container packages published from this repo.
+          # Ignore 404s so a race or already-deleted version does not fail the job.
+          mapfile -t ids < <(
+            gh api --paginate \
+              "/users/${OWNER}/packages/container/${PACKAGE}/versions" \
+              --jq '.[].id' 2>/dev/null \
+            || gh api --paginate \
+              "/orgs/${OWNER}/packages/container/${PACKAGE}/versions" \
+              --jq '.[].id' 2>/dev/null \
+            || true
+          )
+
+          if [ "${#ids[@]}" -eq 0 ]; then
+            echo "No versions listed for ${PACKAGE} (check package ↔ repo link / token scope)."
+            exit 0
+          fi
+
+          echo "Found ${#ids[@]} versions for ${PACKAGE}; keeping ${KEEP}"
+          i=0
+          for id in "${ids[@]}"; do
+            i=$((i + 1))
+            if [ "$i" -le "$KEEP" ]; then
+              echo "keep  ${id}"
+              continue
+            fi
+            echo "delete ${id}"
+            gh api -X DELETE \
+              "/users/${OWNER}/packages/container/${PACKAGE}/versions/${id}" \
+              >/dev/null 2>&1 \
+            || gh api -X DELETE \
+              "/orgs/${OWNER}/packages/container/${PACKAGE}/versions/${id}" \
+              >/dev/null 2>&1 \
+            || echo "skip ${id} (already gone or not visible)"
+          done
