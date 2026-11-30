@@ -143,7 +143,7 @@ When dependencies change and app code does not, you do not need to touch the clu
 4. **homeLab** Renovate sees the new GHCR tags/digests, updates `apps/vkget` image pins (tag+digest, same pattern as media-agent), and automerges. Flux on the cluster applies homeLab — that is the rollout. Do not rely on untagged `:latest` in the Deployment, and do not `kubectl rollout restart` to pick up a moved `:latest`.
 5. GHCR cleanup keeps the newest **3** versions of each package and deletes older ones (after Publish, weekly, or Actions → **GHCR cleanup**). Link both packages to this repository under each package’s settings so deletes work.
 
-Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.10.26`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
+Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.11.23`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
 
 `/healthz` stays a cheap liveness probe and does not call GitHub.
 
