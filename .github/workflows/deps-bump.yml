@@ -75,6 +75,10 @@ jobs:
 
             - ${{ steps.versions.outputs.summary }}
 
-            Tests must pass; auto-merge will land this on `main`, Publish
-            pushes GHCR images, then the pin step updates `k8s/kustomization.yaml`
-            for Flux.
+            Tests must pass; auto-merge will land this on `main`, then
+            Publish pushes GHCR images. homeLab Renovate owns the cluster
+            image tag+digest updates for Flux.
+
+            If this step fails with "GitHub Actions is not permitted to
+            create or approve pull requests", enable that checkbox under
+            Settings → Actions → General → Workflow permissions.
