@@ -139,7 +139,7 @@ Four pieces only — Dependabot config plus three Actions workflows (`test`, `pu
 
 1. Dependabot opens weekly **grouped** PRs (pip, GitHub Actions, each Docker context). A daily **Dependency bump** job opens a PR when Dockerfile pins for yt-dlp / microsocks are behind.
 2. **Auto-merge** enables squash auto-merge on those PRs once **`pytest`** is green (repo: Allow auto-merge; branch protection requires `pytest`; Settings → Actions → General → allow Actions to create/approve PRs).
-3. **Publish** builds `linux/arm64` images to GHCR (`:latest` + `:<short-sha>`), then keeps the newest **3** versions of each package (also runs weekly / manual cleanup-only via workflow_dispatch).
+3. **Publish** builds `linux/arm64` images to GHCR (`:latest` + `:<short-sha>`), then keeps the newest **10** tagged versions of each package (also runs weekly / manual cleanup-only via workflow_dispatch).
 4. **homeLab** Renovate updates `apps/vkget` image tag+digest pins; Flux rolls the cluster. Do not use untagged `:latest` in the Deployment.
 
 Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.11.23`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
@@ -150,7 +150,7 @@ Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `20
 
 Production GitOps lives in **[BogdanovJ/homeLab](https://github.com/BogdanovJ/homeLab)** (`apps/vkget`). This repo’s [`k8s/`](k8s/) tree is a reference/bootstrap example only — Flux does not deploy the cluster from it.
 
-Cluster pins are explicit tag+digest lines in homeLab, e.g. `ghcr.io/bogdanovj/vkget:<short-sha>@sha256:…`. Renovate keeps those current after each Publish.
+Cluster pins are explicit tag+digest lines in homeLab, e.g. `ghcr.io/bogdanovj/vkget:latest@sha256:…`. Renovate updates the digest after each Publish. GHCR cleanup keeps the newest tagged image versions (and drops untagged attestation manifests) so pinned digests are not deleted out from under Flux.
 
 **Day-to-day:** merge to `main` here (or let auto-merge land a dependency PR), wait for Publish on GHCR, then Renovate + Flux on homeLab. Confirm `/system` IMAGE SHA matches the homeLab pin.
 
