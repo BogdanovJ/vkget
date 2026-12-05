@@ -44,9 +44,8 @@ def claim_download(db, video_id: int) -> int | None:
     """Move one runnable row to DOWNLOADING.
 
     Returns the new attempt count, or None when another worker already claimed it.
-    On MariaDB, SQLAlchemy sets CLIENT.FOUND_ROWS, so rowcount is rows matched.
-    On SQLite it is rows changed. The status filter makes either value 1 only
-    when this call won the claim.
+    On SQLite, rowcount is rows changed. The status filter makes that value 1
+    only when this call won the claim.
     """
     result = db.execute(
         update(Video)

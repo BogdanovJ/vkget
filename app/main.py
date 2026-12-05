@@ -94,9 +94,9 @@ async def _run_background():
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    # Yield immediately so /healthz answers while MariaDB is still coming up.
-    # Blocking here left nothing listening; kubelet liveness failed and Traefik
-    # reported "no available server". DB failures on HTML routes render a 503 page.
+    # Yield immediately so /healthz answers while the DB file/schema is still
+    # coming up. Blocking here left nothing listening; kubelet liveness failed
+    # and Traefik reported "no available server". HTML routes render a 503 page.
     prepare_download_share()
     task = asyncio.create_task(_run_background())
     try:
@@ -126,7 +126,7 @@ async def database_error_handler(request: Request, _exc: SQLAlchemyError):
         status_code=503,
         context={
             "title": "DATABASE UNAVAILABLE",
-            "detail": "MariaDB is not ready. The UI will work once the database accepts connections.",
+            "detail": "Database is not ready. The UI will work once SQLite accepts connections.",
         },
     )
 

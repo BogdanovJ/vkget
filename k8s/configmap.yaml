@@ -4,6 +4,7 @@ metadata:
   name: vkget
   namespace: vkget
 data:
+  DATABASE_URL: sqlite:////data/vkget.db
   DOWNLOAD_ROOT: /downloads
   COOKIE_FILE: /config/cookies.txt
   MAX_HEIGHT: "720"

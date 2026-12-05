@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from sqlalchemy.exc import OperationalError
 
-from app.db import engine_kwargs, wait_for_database
+from app.config import DEFAULT_DATABASE_URL, build_database_url
+from app.db import ensure_sqlite_parent, engine_kwargs, wait_for_database
 from app.scheduler import (
     DB_BACKOFF_MAX_SECONDS,
     SCHEDULER_SLEEP_SECONDS,
@@ -14,15 +17,47 @@ from app.scheduler import (
 )
 
 
-class EngineKwargsTests(unittest.TestCase):
-    def test_mysql_gets_connect_timeout(self):
-        kwargs = engine_kwargs("mysql+pymysql://vkget:x@mariadb:3306/vkget")
-        self.assertTrue(kwargs["pool_pre_ping"])
-        self.assertEqual(kwargs["connect_args"]["connect_timeout"], 10)
+class DatabaseUrlTests(unittest.TestCase):
+    def test_default_is_sqlite_under_data(self):
+        import os
 
-    def test_sqlite_skips_mysql_connect_args(self):
+        with patch.dict(os.environ):
+            os.environ.pop("DATABASE_URL", None)
+            self.assertEqual(build_database_url(), DEFAULT_DATABASE_URL)
+            self.assertTrue(DEFAULT_DATABASE_URL.startswith("sqlite:////data/"))
+
+    def test_explicit_database_url_wins(self):
+        import os
+
+        with patch.dict(
+            os.environ,
+            {"DATABASE_URL": "sqlite:////tmp/custom-vkget.db"},
+        ):
+            self.assertEqual(
+                build_database_url(), "sqlite:////tmp/custom-vkget.db"
+            )
+
+
+class EngineKwargsTests(unittest.TestCase):
+    def test_sqlite_gets_check_same_thread_false(self):
         kwargs = engine_kwargs("sqlite:////tmp/vkget.db")
+        self.assertTrue(kwargs["pool_pre_ping"])
+        self.assertEqual(kwargs["connect_args"]["check_same_thread"], False)
+
+    def test_non_sqlite_skips_connect_args(self):
+        kwargs = engine_kwargs("postgresql+psycopg://vkget@db/vkget")
         self.assertNotIn("connect_args", kwargs)
+
+
+class EnsureSqliteParentTests(unittest.TestCase):
+    def test_creates_missing_parent_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "nested" / "vkget.db"
+            ensure_sqlite_parent(f"sqlite:///{db_path}")
+            self.assertTrue(db_path.parent.is_dir())
+
+    def test_memory_url_is_noop(self):
+        ensure_sqlite_parent("sqlite:///:memory:")
 
 
 class WaitForDatabaseTests(unittest.IsolatedAsyncioTestCase):
@@ -32,7 +67,7 @@ class WaitForDatabaseTests(unittest.IsolatedAsyncioTestCase):
         def init():
             calls["n"] += 1
             if calls["n"] < 3:
-                raise ConnectionRefusedError("Can't connect to MySQL server")
+                raise OSError("database file locked")
 
         sleeps = []
 
@@ -49,8 +84,7 @@ class WaitForDatabaseTests(unittest.IsolatedAsyncioTestCase):
 class SchedulerDatabaseBackoffTests(unittest.IsolatedAsyncioTestCase):
     async def test_connection_refused_disposes_pool_and_backs_off(self):
         error = OperationalError(
-            "(pymysql.err.OperationalError) (2003, "
-            "\"Can't connect to MySQL server on 'mariadb.mariadb.svc.cluster.local'\")",
+            "(sqlite3.OperationalError) unable to open database file",
             None,
             None,
         )
