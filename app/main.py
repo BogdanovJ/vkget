@@ -87,13 +87,18 @@ _APP_DIR = Path(__file__).resolve().parent
 _VPN_BUSY = "A download is using the VPN."
 
 
+async def _run_background():
+    await wait_for_database(_init_database)
+    await scheduler_loop()
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    # Block HTTP until MariaDB accepts connections. Yielding earlier made every
-    # page raise through get_db and Starlette answered plain "Internal Server Error".
+    # Yield immediately so /healthz answers while MariaDB is still coming up.
+    # Blocking here left nothing listening; kubelet liveness failed and Traefik
+    # reported "no available server". DB failures on HTML routes render a 503 page.
     prepare_download_share()
-    await wait_for_database(_init_database)
-    task = asyncio.create_task(scheduler_loop())
+    task = asyncio.create_task(_run_background())
     try:
         yield
     finally:
