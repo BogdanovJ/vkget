@@ -95,24 +95,19 @@ class ManifestTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_lifespan_waits_for_db_then_starts_scheduler(self):
+    async def test_lifespan_serves_healthz_while_background_runs(self):
         from app.main import app
 
         started: list[asyncio.Task] = []
-        ready = asyncio.Event()
 
-        async def fake_wait(_init):
-            ready.set()
-
-        async def fake_scheduler():
+        async def fake_background():
             started.append(asyncio.current_task())
             await asyncio.Event().wait()
 
-        with patch("app.main.wait_for_database", fake_wait), patch(
-            "app.main.scheduler_loop", fake_scheduler
-        ), patch("app.main.prepare_download_share"):
+        with patch("app.main._run_background", fake_background), patch(
+            "app.main.prepare_download_share"
+        ):
             with TestClient(app) as client:
-                self.assertTrue(ready.is_set())
                 self.assertEqual(client.get("/healthz").status_code, 200)
                 self.assertEqual(len(started), 1)
                 self.assertFalse(started[0].done())
@@ -128,20 +123,15 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         engine = create_engine("sqlite://")
 
-        async def fake_wait(_init):
-            return None
-
         async def idle():
             await asyncio.Event().wait()
 
         def boom_db():
             raise OperationalError("SELECT 1", {}, Exception("gone"))
 
-        with patch("app.main.wait_for_database", fake_wait), patch(
-            "app.main.scheduler_loop", idle
-        ), patch("app.main.prepare_download_share"), patch(
-            "app.main.engine", engine
-        ):
+        with patch("app.main._run_background", idle), patch(
+            "app.main.prepare_download_share"
+        ), patch("app.main.engine", engine):
             app.dependency_overrides[get_db] = boom_db
             try:
                 with TestClient(app, raise_server_exceptions=False) as client:
@@ -159,17 +149,12 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         engine = create_engine("sqlite://")
 
-        async def fake_wait(_init):
-            return None
-
         async def idle():
             await asyncio.Event().wait()
 
         with patch("app.main.engine", engine), patch(
-            "app.main.wait_for_database", fake_wait
-        ), patch("app.main.scheduler_loop", idle), patch(
-            "app.main.prepare_download_share"
-        ):
+            "app.main._run_background", idle
+        ), patch("app.main.prepare_download_share"):
             with TestClient(app) as client:
                 self.assertEqual(client.get("/readyz").json(), {"ok": True})
                 with patch.object(engine, "connect", side_effect=RuntimeError("down")):

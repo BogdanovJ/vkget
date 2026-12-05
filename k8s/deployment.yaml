@@ -41,9 +41,9 @@ spec:
 
           readinessProbe:
             httpGet:
-              path: /readyz
+              path: /healthz
               port: 8080
-            initialDelaySeconds: 5
+            initialDelaySeconds: 3
             periodSeconds: 10
 
           livenessProbe:
