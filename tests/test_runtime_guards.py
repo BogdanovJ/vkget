@@ -95,24 +95,62 @@ class ManifestTests(unittest.TestCase):
 
 
 class LifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_lifespan_starts_one_scheduler_task_and_cancels_it(self):
+    async def test_lifespan_waits_for_db_then_starts_scheduler(self):
         from app.main import app
 
         started: list[asyncio.Task] = []
+        ready = asyncio.Event()
 
-        async def fake_background():
+        async def fake_wait(_init):
+            ready.set()
+
+        async def fake_scheduler():
             started.append(asyncio.current_task())
             await asyncio.Event().wait()
 
-        with patch("app.main._run_background", fake_background), patch(
-            "app.main.prepare_download_share"
-        ):
+        with patch("app.main.wait_for_database", fake_wait), patch(
+            "app.main.scheduler_loop", fake_scheduler
+        ), patch("app.main.prepare_download_share"):
             with TestClient(app) as client:
+                self.assertTrue(ready.is_set())
                 self.assertEqual(client.get("/healthz").status_code, 200)
                 self.assertEqual(len(started), 1)
                 self.assertFalse(started[0].done())
             self.assertTrue(started[0].done())
             self.assertTrue(started[0].cancelled())
+
+    def test_html_request_gets_friendly_database_page(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.exc import OperationalError
+
+        from app.db import get_db
+        from app.main import app
+
+        engine = create_engine("sqlite://")
+
+        async def fake_wait(_init):
+            return None
+
+        async def idle():
+            await asyncio.Event().wait()
+
+        def boom_db():
+            raise OperationalError("SELECT 1", {}, Exception("gone"))
+
+        with patch("app.main.wait_for_database", fake_wait), patch(
+            "app.main.scheduler_loop", idle
+        ), patch("app.main.prepare_download_share"), patch(
+            "app.main.engine", engine
+        ):
+            app.dependency_overrides[get_db] = boom_db
+            try:
+                with TestClient(app, raise_server_exceptions=False) as client:
+                    response = client.get("/", headers={"accept": "text/html"})
+                    self.assertEqual(response.status_code, 503)
+                    self.assertIn("DATABASE UNAVAILABLE", response.text)
+                    self.assertNotEqual(response.text.strip(), "Internal Server Error")
+            finally:
+                app.dependency_overrides.pop(get_db, None)
 
     def test_readyz_runs_select_1(self):
         from sqlalchemy import create_engine
@@ -120,12 +158,18 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         from app.main import app
 
         engine = create_engine("sqlite://")
+
+        async def fake_wait(_init):
+            return None
+
         async def idle():
             await asyncio.Event().wait()
 
         with patch("app.main.engine", engine), patch(
-            "app.main._run_background", idle
-        ), patch("app.main.prepare_download_share"):
+            "app.main.wait_for_database", fake_wait
+        ), patch("app.main.scheduler_loop", idle), patch(
+            "app.main.prepare_download_share"
+        ):
             with TestClient(app) as client:
                 self.assertEqual(client.get("/readyz").json(), {"ok": True})
                 with patch.object(engine, "connect", side_effect=RuntimeError("down")):

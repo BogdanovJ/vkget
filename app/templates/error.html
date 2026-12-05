@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · VKGET{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <div class="eyebrow">TEMPORARY OUTAGE</div>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ detail }}</p>
+  </div>
+  <span class="badge off">503</span>
+</section>
+
+<section class="panel">
+  <p><a href="/">RETRY HOME</a></p>
+</section>
+{% endblock %}
