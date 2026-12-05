@@ -150,7 +150,7 @@ Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `20
 
 Production GitOps lives in **[BogdanovJ/homeLab](https://github.com/BogdanovJ/homeLab)** (`apps/vkget`). This repo’s [`k8s/`](k8s/) tree is a reference/bootstrap example only — Flux does not deploy the cluster from it.
 
-Cluster pins are explicit tag+digest lines in homeLab, e.g. `ghcr.io/bogdanovj/vkget:latest@sha256:…`. Renovate updates the digest after each Publish. GHCR cleanup keeps the newest tagged image versions (and drops untagged attestation manifests) so pinned digests are not deleted out from under Flux.
+Cluster pins are explicit tag+digest lines in homeLab, e.g. `ghcr.io/bogdanovj/vkget:latest@sha256:…`. Renovate updates the digest after each Publish. GHCR cleanup keeps the newest tagged image versions only — untagged child manifests are left alone (deleting them breaks OCI indexes / ImagePullBackOff). Publish also disables buildx provenance/SBOM so fewer untagged siblings are created.
 
 **Day-to-day:** merge to `main` here (or let auto-merge land a dependency PR), wait for Publish on GHCR, then Renovate + Flux on homeLab. Confirm `/system` IMAGE SHA matches the homeLab pin.
 

@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       keep:
-        description: Newest GHCR versions to keep per package
+        description: Newest tagged GHCR versions to keep per package
         required: false
         default: "10"
 
@@ -63,11 +63,16 @@ jobs:
             type=raw,value=latest
             type=sha,prefix=,format=short
 
+      # provenance/sbom off: buildx otherwise pushes untagged child manifests
+      # (platform + attestation). GHCR lists those as separate package versions;
+      # deleting them orphans the tagged index and causes ImagePullBackOff.
       - uses: docker/build-push-action@v7
         with:
           context: .
           push: true
           platforms: linux/arm64
+          provenance: false
+          sbom: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
@@ -81,6 +86,8 @@ jobs:
           file: ./vpn-gateway/Dockerfile
           push: true
           platforms: linux/arm64
+          provenance: false
+          sbom: false
           tags: ${{ steps.meta-gateway.outputs.tags }}
           labels: ${{ steps.meta-gateway.outputs.labels }}
           build-args: |
@@ -106,7 +113,7 @@ jobs:
           - vkget
           - vkget-vpn-gateway
     steps:
-      - name: Keep newest GHCR versions
+      - name: Keep newest tagged GHCR versions
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
@@ -114,10 +121,9 @@ jobs:
           KEEP: ${{ github.event.inputs.keep || '10' }}
         run: |
           set -euo pipefail
-          # Buildx attestations create untagged package versions that must NOT
-          # count toward KEEP — otherwise keep=3 deletes digests Flux/Renovate
-          # still pin (ImagePullBackOff). Keep N newest *tagged* versions;
-          # delete older tagged versions and all untagged ones.
+          # Only prune old *tagged* versions. Never delete untagged versions:
+          # for multi-arch/OCI indexes they are child manifests still referenced
+          # by kept tags. Deleting them breaks pulls (ImagePullBackOff / 404).
           list_json="$(
             gh api --paginate \
               "/users/${OWNER}/packages/container/${PACKAGE}/versions" \
@@ -144,12 +150,10 @@ jobs:
             || echo "skip ${id} (already gone or not visible)"
           }
 
-          # Newest first (API default). Keep KEEP tagged; delete the rest of tagged;
-          # delete every untagged (attestation) version.
           mapfile -t tagged_ids < <(echo "$list_json" | jq -r '.[] | select((.metadata.container.tags // []) | length > 0) | .id')
-          mapfile -t untagged_ids < <(echo "$list_json" | jq -r '.[] | select((.metadata.container.tags // []) | length == 0) | .id')
+          untagged_count="$(echo "$list_json" | jq '[.[] | select((.metadata.container.tags // []) | length == 0)] | length')"
 
-          echo "Tagged=${#tagged_ids[@]} untagged=${#untagged_ids[@]} keep=${KEEP} package=${PACKAGE}"
+          echo "Tagged=${#tagged_ids[@]} untagged=${untagged_count} (left alone) keep=${KEEP} package=${PACKAGE}"
 
           i=0
           for id in "${tagged_ids[@]}"; do
@@ -159,10 +163,5 @@ jobs:
               continue
             fi
             echo "delete tagged ${id}"
-            delete_one "$id"
-          done
-
-          for id in "${untagged_ids[@]}"; do
-            echo "delete untagged ${id}"
             delete_one "$id"
           done
