@@ -6,11 +6,11 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -89,8 +89,11 @@ _VPN_BUSY = "A download is using the VPN."
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    # Block HTTP until MariaDB accepts connections. Yielding earlier made every
+    # page raise through get_db and Starlette answered plain "Internal Server Error".
     prepare_download_share()
-    task = asyncio.create_task(_run_background())
+    await wait_for_database(_init_database)
+    task = asyncio.create_task(scheduler_loop())
     try:
         yield
     finally:
@@ -104,6 +107,23 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="VKGET", lifespan=_lifespan)
 templates = Jinja2Templates(directory=str(_APP_DIR / "templates"))
 app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error_handler(request: Request, _exc: SQLAlchemyError):
+    accept = request.headers.get("accept", "")
+    wants_json = "application/json" in accept and "text/html" not in accept
+    if wants_json:
+        return JSONResponse({"ok": False, "detail": "database unavailable"}, status_code=503)
+    return templates.TemplateResponse(
+        request=request,
+        name="error.html",
+        status_code=503,
+        context={
+            "title": "DATABASE UNAVAILABLE",
+            "detail": "MariaDB is not ready. The UI will work once the database accepts connections.",
+        },
+    )
 
 
 def format_stamp(value: datetime | None) -> str:
@@ -127,10 +147,6 @@ templates.env.filters["ago"] = format_ago
 templates.env.filters["status"] = status_label
 templates.env.filters["channel"] = shown_channel
 templates.env.filters["scanline"] = scan_result_line
-
-async def _run_background():
-    await wait_for_database(_init_database)
-    await scheduler_loop()
 
 
 def _init_database():
