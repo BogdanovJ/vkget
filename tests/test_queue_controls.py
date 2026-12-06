@@ -17,6 +17,7 @@ from app.queue import (
     list_queue,
     move_queue_item,
     pause_item,
+    promote_for_download,
     resume_item,
     retry_now,
     set_queue_paused,
@@ -86,6 +87,58 @@ class QueueControlTests(unittest.TestCase):
             self.assertEqual(items[0].external_id, "-1_9")
             self.assertEqual(items[0].status, "QUEUED")
             self.assertLessEqual(items[0].next_attempt_at, datetime.now())
+
+    def test_promote_returns_now_when_idle(self):
+        with self.Session() as db:
+            later = _video("-1_9", rank=2, minutes=60)
+            db.add_all([_video("-1_1", rank=1, title="Front"), later])
+            db.commit()
+            db.refresh(later)
+            self.assertEqual(promote_for_download(db, later), "now")
+            self.assertEqual(list_queue(db)[0].external_id, "-1_9")
+
+    def test_promote_returns_next_when_busy(self):
+        with self.Session() as db:
+            busy = _video("-1_0", rank=1, status="DOWNLOADING", title="Busy")
+            later = _video("-1_9", rank=3, minutes=60)
+            db.add_all([busy, _video("-1_1", rank=2, title="Front"), later])
+            db.commit()
+            db.refresh(later)
+            self.assertEqual(promote_for_download(db, later), "next")
+            items = list_queue(db)
+            self.assertEqual(items[0].status, "DOWNLOADING")
+            self.assertEqual(items[1].external_id, "-1_9")
+
+    def test_promote_returns_next_when_queue_paused(self):
+        with self.Session() as db:
+            video = _video("-1_1", rank=1)
+            db.add(video)
+            db.commit()
+            db.refresh(video)
+            set_queue_paused(db, True)
+            self.assertEqual(promote_for_download(db, video), "next")
+
+    def test_resolved_metadata_ignores_url_bit_folder_fallback(self):
+        from app.scheduler import _apply_resolved_metadata
+
+        with self.Session() as db:
+            video = _video("-1_1", rank=1, title="NA")
+            video.channel = "Unknown"
+            db.add(video)
+            db.commit()
+            db.refresh(video)
+            _apply_resolved_metadata(
+                video,
+                {"title": "NA", "channel": "", "upload_date": ""},
+                folder_fallback="@club228141077",
+            )
+            self.assertEqual(video.channel, "Unknown")
+            _apply_resolved_metadata(
+                video,
+                {"title": "NA", "channel": "", "upload_date": ""},
+                folder_fallback="Science Club",
+            )
+            self.assertEqual(video.channel, "Science Club")
 
     def test_pause_and_resume_item(self):
         with self.Session() as db:

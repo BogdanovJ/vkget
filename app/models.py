@@ -105,12 +105,15 @@ class Subscription(Base):
         return when or label
 
     def has_custom_title(self) -> bool:
-        from .ytdlp import PLACEHOLDER_TITLES, label_from_url
+        from .ytdlp import PLACEHOLDER_TITLES, is_usable_channel, label_from_url
 
         if self.title_is_custom:
             return True
         title = (self.title or "").strip()
         if title in PLACEHOLDER_TITLES:
+            return False
+        # URL-bit leftovers (@club123, playlist ids) stay upgradeable.
+        if not is_usable_channel(title):
             return False
         return title != label_from_url(self.source_url)
 

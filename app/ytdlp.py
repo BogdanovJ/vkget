@@ -37,11 +37,12 @@ _UNUSABLE_VIDEO_TITLES = frozenset(
         "вконтакте",
     }
 )
-_VK_ID_RE = re.compile(r"^-?\d+_\d+$")
+_VK_ID_RE = re.compile(r"^-?\d+_-?\d+$")
 _VK_SLUG_RE = re.compile(
-    r"^(?:video|clip|playlist)[-/]-?\d+(?:_\d+)?$",
+    r"^(?:video|clip|playlist)[-/]-?\d+(?:_-?\d+)?$",
     re.I,
 )
+_NUMERIC_AT_NAME_RE = re.compile(r"^@?(?:club|public|event|id)\d+$", re.I)
 
 _VK_COM_HOSTS = {
     "vk.com",
@@ -340,7 +341,34 @@ def is_usable_channel(name: str | None) -> bool:
         return False
     if _VK_ID_RE.fullmatch(text) or _VK_SLUG_RE.fullmatch(text):
         return False
+    # @club123 / @id456 are URL handles, not display names.
+    if _NUMERIC_AT_NAME_RE.fullmatch(text):
+        return False
     return True
+
+
+def channel_name_from_playlist(data: dict | None, *, source_url: str = "") -> str:
+    """Best human channel/playlist name from a flat-playlist dump."""
+    if not isinstance(data, dict):
+        return ""
+    url_label = label_from_url(source_url) if source_url else ""
+    for key in (
+        "channel",
+        "uploader",
+        "playlist_uploader",
+        "playlist_channel",
+        "title",
+    ):
+        value = data.get(key)
+        if not isinstance(value, str):
+            continue
+        text = value.strip()
+        if not is_usable_channel(text):
+            continue
+        if url_label and text == url_label:
+            continue
+        return text
+    return ""
 
 
 def is_usable_folder(name: str | None) -> bool:
@@ -348,7 +376,12 @@ def is_usable_folder(name: str | None) -> bool:
     text = (name or "").strip()
     if not text or text in {".", ".."}:
         return False
-    return not _is_reserved_name(text)
+    if _is_reserved_name(text):
+        return False
+    # @club123 / @id456 are URL handles, not subscription folder names.
+    if _NUMERIC_AT_NAME_RE.fullmatch(text):
+        return False
+    return True
 
 
 def download_folder_name(*, subscription_title: str = "", channel: str = "") -> str:
@@ -777,6 +810,7 @@ def adopt_existing_download(
 ) -> str | None:
     """Use a file already on disk. Rename a bare id file; never overwrite a real one."""
     named, bare = find_existing_video_files(root, video_id)
+    preferred = _folder_directory(root, folder)
     if named:
         if (
             bare
@@ -784,6 +818,25 @@ def adopt_existing_download(
             and is_bare_id_file(bare, video_id)
         ):
             _unlink_file(bare)
+        # Heal leftovers from older builds: Subscription / @club… / _single.
+        try:
+            parent_name = named.parent.name
+            needs_move = (
+                named.parent.resolve() != preferred.resolve()
+                and not is_usable_folder(parent_name)
+            )
+        except OSError:
+            needs_move = False
+        if needs_move:
+            placed = place_downloaded_file(
+                str(named),
+                title=title,
+                video_id=video_id,
+                upload_date=upload_date,
+                directory=preferred,
+            )
+            if placed and Path(placed).is_file():
+                return placed
         return str(named)
     if not bare or not is_bare_id_file(bare, video_id):
         return None
@@ -792,7 +845,7 @@ def adopt_existing_download(
         title=title,
         video_id=video_id,
         upload_date=upload_date,
-        directory=_folder_directory(root, folder),
+        directory=preferred,
     )
     if placed and Path(placed).is_file() and not is_bare_id_file(Path(placed), video_id):
         return placed
