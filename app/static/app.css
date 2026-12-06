@@ -266,7 +266,8 @@ button.danger:hover{
   color:var(--accent);
 }
 
-button.small{
+button.small,
+a.buttonlike.small{
   padding:7px 9px;
   font-size:10px;
 }
@@ -367,10 +368,6 @@ footer{
   gap:24px;
 }
 
-a.buttonlike.small{
-  display:inline-flex;
-  align-items:center;
-}
 
 .table-wrap{overflow-x:auto}
 table.data{

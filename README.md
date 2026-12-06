@@ -49,6 +49,8 @@ It is mounted read-only at `/config/cookies.txt`.
 
 Playlist and channel **scans** use `vkvideo.ru` (including older rows stored as `vk.com/playlist/...`). Video **downloads** use `vk.com`. If a download fails, vkget retries the other host (`vk.com` ↔ `vkvideo.ru`). A failed vkvideo scan also falls back to `vk.com`.
 
+Numeric `@club` / `@public` / `@event` / `@id` channel URLs are scanned as `playlist/<owner_id>_-2` first. yt-dlp’s `@handle` path currently fails with “Unable to extract cursor data” after VK dropped `var newCur`; the playlist form still lists the channel. Screen-name handles without an embedded id (`@shows`) still need a fixed yt-dlp.
+
 Pasted URLs keep their host when saved. A `vkvideo.ru` subscription stays `vkvideo.ru` in the UI.
 
 A playlist or channel can be subscribed once. `vk.com` and `vkvideo.ru` (including `www`, `m`, and `new`) are the same row, so the status board, scan schedule, and video catalogue are not doubled. A different playlist id is still its own subscription.
