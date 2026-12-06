@@ -73,12 +73,14 @@ def sanitize_wireguard(config_text: str) -> str:
         raise ValueError("WireGuard [Interface] PrivateKey is invalid")
 
     kept = ["[Interface]"]
-    # Accept DNS= in pasted configs (e.g. Mullvad) but never emit it: wg-quick
-    # would call openresolv, which cannot rewrite kubelet-managed resolv.conf
-    # in the gateway pod. SOCKS clients do not need that DNS rewrite.
-    for key in ("PrivateKey", "Address", "ListenPort", "MTU", "Table", "FwMark"):
+    # Accept DNS=/Table=/FwMark in pasted configs but do not emit DNS or FwMark.
+    # Always force Table=off: AllowedIPs 0.0.0.0/0 makes wg-quick set
+    # net.ipv4.conf.all.src_valid_mark, which is read-only in the gateway pod.
+    # server.py installs routes after wg-quick up instead.
+    for key in ("PrivateKey", "Address", "ListenPort", "MTU"):
         if key in interface:
             kept.append(f"{key} = {interface[key]}")
+    kept.append("Table = off")
 
     for _name, peer in peers:
         for required in PEER_REQUIRED:

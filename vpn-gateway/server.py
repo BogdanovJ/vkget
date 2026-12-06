@@ -22,6 +22,12 @@ CONNECT_TIMEOUT = int(os.getenv("VPN_CONNECT_TIMEOUT", "15"))
 OPENVPN_BIN = os.getenv("OPENVPN_BIN", "openvpn")
 WG_QUICK_BIN = os.getenv("WG_QUICK_BIN", "wg-quick")
 DEBUG = os.getenv("VPN_GATEWAY_DEBUG", "").strip().lower() in {"1", "true", "yes"}
+# Keep cluster CIDRs on the pod network after replacing the default route via wg0.
+PRESERVE_CIDRS = [
+    part.strip()
+    for part in os.getenv("VPN_PRESERVE_CIDRS", "10.42.0.0/16,10.43.0.0/16").split(",")
+    if part.strip()
+]
 
 _lock = threading.RLock()
 _state = {
@@ -32,6 +38,7 @@ _state = {
     "workdir": None,
     "proc": None,
     "iface": None,
+    "wg_endpoint_route": None,
 }
 
 
@@ -77,13 +84,136 @@ def _wg_down(workdir: str | None) -> None:
         return
 
 
+def _ip_run(args: list[str]) -> None:
+    result = subprocess.run(
+        ["ip", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "ip failed").strip()[-200:]
+        raise RuntimeError(detail or "ip failed")
+
+
+def _default_v4_route() -> tuple[str | None, str | None]:
+    result = subprocess.run(
+        ["ip", "-4", "route", "show", "default"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    parts = (result.stdout or "").split()
+    via = parts[parts.index("via") + 1] if "via" in parts else None
+    dev = parts[parts.index("dev") + 1] if "dev" in parts else None
+    return via, dev
+
+
+def _parse_wg_peer(config: str) -> tuple[str | None, list[str]]:
+    endpoint = None
+    allowed: list[str] = []
+    for raw in config.splitlines():
+        line = raw.strip()
+        if not line or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        name = key.strip().lower()
+        val = value.strip()
+        if name == "endpoint":
+            endpoint = val
+        elif name == "allowedips":
+            allowed = [part.strip() for part in val.split(",") if part.strip()]
+    return endpoint, allowed
+
+
+def _endpoint_host(endpoint: str) -> str:
+    host = endpoint.rsplit(":", 1)[0]
+    if host.startswith("[") and host.endswith("]"):
+        return host[1:-1]
+    return host
+
+
+def _is_ipv4_host(host: str) -> bool:
+    parts = host.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        return all(0 <= int(part) <= 255 for part in parts)
+    except ValueError:
+        return False
+
+
+def _wg_apply_routes(config: str) -> str | None:
+    """Install AllowedIPs via wg0 without wg-quick fwmark/sysctl.
+
+    Returns the endpoint /32 host route (if added) so disconnect can remove it.
+    """
+    endpoint, allowed = _parse_wg_peer(config)
+    if not endpoint or not allowed:
+        raise RuntimeError("WireGuard config missing Endpoint or AllowedIPs")
+
+    host = _endpoint_host(endpoint)
+    via, dev = _default_v4_route()
+    if not dev:
+        raise RuntimeError("no default IPv4 route before WireGuard")
+
+    endpoint_route = None
+    if _is_ipv4_host(host):
+        endpoint_route = f"{host}/32"
+        if via:
+            _ip_run(["-4", "route", "replace", endpoint_route, "via", via, "dev", dev])
+        else:
+            _ip_run(["-4", "route", "replace", endpoint_route, "dev", dev])
+        for cidr in PRESERVE_CIDRS:
+            if via:
+                _ip_run(["-4", "route", "replace", cidr, "via", via, "dev", dev])
+            else:
+                _ip_run(["-4", "route", "replace", cidr, "dev", dev])
+
+    for cidr in allowed:
+        if cidr == "0.0.0.0/0":
+            _ip_run(["-4", "route", "replace", "default", "dev", "wg0"])
+        elif cidr == "::/0":
+            subprocess.run(
+                ["ip", "-6", "route", "replace", "default", "dev", "wg0"],
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+        elif ":" in cidr:
+            subprocess.run(
+                ["ip", "-6", "route", "replace", cidr, "dev", "wg0"],
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+        else:
+            _ip_run(["-4", "route", "replace", cidr, "dev", "wg0"])
+    return endpoint_route
+
+
+def _wg_clear_endpoint_route(route: str | None) -> None:
+    if not route:
+        return
+    subprocess.run(
+        ["ip", "-4", "route", "del", route],
+        capture_output=True,
+        check=False,
+        timeout=5,
+    )
+
+
 def _cleanup_locked() -> None:
     proc = _state.get("proc")
     workdir = _state.get("workdir")
     vpn_type = _state.get("type")
+    endpoint_route = _state.get("wg_endpoint_route")
     _terminate(proc)
     if vpn_type == "wireguard":
         _wg_down(workdir)
+        _wg_clear_endpoint_route(endpoint_route)
     if workdir:
         shutil.rmtree(workdir, ignore_errors=True)
     _state.update({
@@ -94,6 +224,7 @@ def _cleanup_locked() -> None:
         "workdir": None,
         "proc": None,
         "iface": None,
+        "wg_endpoint_route": None,
     })
 
 
@@ -234,6 +365,7 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
             "workdir": workdir,
             "proc": None,
             "iface": "wg0",
+            "wg_endpoint_route": None,
         })
     try:
         result = subprocess.run(
@@ -272,6 +404,15 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
         _log(detail)
         return 502, {"ok": False, "detail": detail}
 
+    try:
+        endpoint_route = _wg_apply_routes(sanitized)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        with _lock:
+            _cleanup_locked()
+        detail = f"WireGuard failed: route setup: {exc}"
+        _log(detail)
+        return 502, {"ok": False, "detail": detail}
+
     with _lock:
         _state.update({
             "connected": True,
@@ -281,6 +422,7 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
             "workdir": workdir,
             "proc": None,
             "iface": "wg0",
+            "wg_endpoint_route": endpoint_route,
         })
     _log("WireGuard connected")
     _log("SOCKS routing ready")

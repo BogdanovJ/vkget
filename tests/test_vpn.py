@@ -206,6 +206,17 @@ class ValidationTests(unittest.TestCase):
         self.assertNotIn("DNS", cleaned.text)
         self.assertIn("[Peer]", cleaned.text)
 
+    def test_wireguard_forces_table_off(self):
+        with_table = VALID_WG.replace(
+            "Address = 10.0.0.2/32\n",
+            "Address = 10.0.0.2/32\nTable = auto\nFwMark = 0xca6c\n",
+        )
+        cleaned = sanitize_wireguard(with_table)
+        self.assertIn("Table = off", cleaned.text)
+        self.assertNotIn("Table = auto", cleaned.text)
+        self.assertNotIn("FwMark", cleaned.text)
+        self.assertEqual(cleaned.text.count("Table ="), 1)
+
     def test_malformed_wireguard_rejected(self):
         with self.assertRaises(WireGuardError) as ctx:
             sanitize_wireguard("[Interface]\nPrivateKey = nope\n")
@@ -434,7 +445,45 @@ class GatewayTests(unittest.TestCase):
         cleaned = sanitize_gateway_wg(with_dns)
         self.assertIn("Address = 10.0.0.2/32", cleaned)
         self.assertNotIn("DNS", cleaned)
+        self.assertIn("Table = off", cleaned)
         self.assertIn("[Peer]", cleaned)
+
+    def test_wireguard_forces_table_off(self):
+        from wg import sanitize_wireguard as sanitize_gateway_wg
+
+        with_table = VALID_WG.replace(
+            "Address = 10.0.0.2/32\n",
+            "Address = 10.0.0.2/32\nTable = auto\nFwMark = 0xca6c\n",
+        )
+        cleaned = sanitize_gateway_wg(with_table)
+        self.assertIn("Table = off", cleaned)
+        self.assertNotIn("Table = auto", cleaned)
+        self.assertNotIn("FwMark", cleaned)
+        self.assertEqual(cleaned.count("Table ="), 1)
+
+    def test_wg_apply_routes_full_tunnel(self):
+        from server import _wg_apply_routes
+
+        calls: list[list[str]] = []
+
+        def fake_run(args, **kwargs):
+            calls.append(list(args))
+            stdout = ""
+            if args[:4] == ["ip", "-4", "route", "show"]:
+                stdout = "default via 10.42.0.1 dev eth0"
+            return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+        config = (
+            VALID_WG.replace("AllowedIPs = 0.0.0.0/0", "AllowedIPs = 0.0.0.0/0, ::/0")
+        )
+        with patch("server.subprocess.run", side_effect=fake_run):
+            route = _wg_apply_routes(config)
+        self.assertEqual(route, "185.10.20.30/32")
+        joined = [" ".join(c) for c in calls]
+        self.assertTrue(any("route replace 185.10.20.30/32 via 10.42.0.1 dev eth0" in j for j in joined))
+        self.assertTrue(any("route replace default dev wg0" in j for j in joined))
+        self.assertTrue(any("10.42.0.0/16" in j for j in joined))
+        self.assertTrue(any("10.43.0.0/16" in j for j in joined))
 
     def test_broken_pipe_is_swallowed(self):
         from server import write_http_body
@@ -481,6 +530,7 @@ class GatewayTests(unittest.TestCase):
         self.assertFalse(_state["connected"])
         self.assertIsNone(_state["proc"])
         self.assertIsNone(_state["workdir"])
+        self.assertIsNone(_state.get("wg_endpoint_route"))
         self.assertTrue(_lock.acquire(blocking=False))
         _lock.release()
 
