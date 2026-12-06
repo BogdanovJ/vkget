@@ -118,6 +118,28 @@ class QueueControlTests(unittest.TestCase):
             set_queue_paused(db, True)
             self.assertEqual(promote_for_download(db, video), "next")
 
+    def test_resolved_metadata_ignores_url_bit_folder_fallback(self):
+        from app.scheduler import _apply_resolved_metadata
+
+        with self.Session() as db:
+            video = _video("-1_1", rank=1, title="NA")
+            video.channel = "Unknown"
+            db.add(video)
+            db.commit()
+            db.refresh(video)
+            _apply_resolved_metadata(
+                video,
+                {"title": "NA", "channel": "", "upload_date": ""},
+                folder_fallback="@club228141077",
+            )
+            self.assertEqual(video.channel, "Unknown")
+            _apply_resolved_metadata(
+                video,
+                {"title": "NA", "channel": "", "upload_date": ""},
+                folder_fallback="Science Club",
+            )
+            self.assertEqual(video.channel, "Science Club")
+
     def test_pause_and_resume_item(self):
         with self.Session() as db:
             video = _video("-1_4", rank=1)

@@ -681,7 +681,11 @@ def _apply_resolved_metadata(
     channel = (meta.get("channel") or "").strip()
     if is_usable_channel(channel):
         job.channel = channel[:500]
-    elif folder_fallback.strip() and not is_usable_channel(job.channel):
+    elif (
+        is_usable_channel(folder_fallback)
+        and not is_usable_channel(job.channel)
+    ):
+        # Only copy subscription labels that are real names — never @club… bits.
         job.channel = folder_fallback.strip()[:500]
     date = (meta.get("upload_date") or "").strip()
     if format_upload_date(date):
