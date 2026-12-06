@@ -103,7 +103,10 @@ def sanitize_wireguard(config_text: str) -> SanitizedWireGuard:
         raise _friendly("WireGuard [Interface] PrivateKey does not look like a valid key")
 
     kept = ["[Interface]"]
-    for key in ("PrivateKey", "Address", "ListenPort", "MTU", "DNS", "Table", "FwMark"):
+    # Accept DNS= in pasted configs (e.g. Mullvad) but never emit it: wg-quick
+    # would call openresolv, which cannot rewrite kubelet-managed resolv.conf
+    # in the gateway pod. SOCKS clients do not need that DNS rewrite.
+    for key in ("PrivateKey", "Address", "ListenPort", "MTU", "Table", "FwMark"):
         if key in interface:
             kept.append(f"{key} = {interface[key]}")
 
