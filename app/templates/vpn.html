@@ -39,11 +39,9 @@
   <div class="meta">
     <span>FALLBACK TO DIRECT {{ "ON" if vpn.fallback_to_direct else "OFF" }}</span>
   </div>
-  <div class="actions">
-    <form method="post" action="/vpn/disable">
-      <button class="small danger" type="submit">DISABLE VPN</button>
-    </form>
-  </div>
+  <form method="post" action="/vpn/disable">
+    <button class="danger" type="submit">DISABLE VPN</button>
+  </form>
   {% endif %}
 </section>
 

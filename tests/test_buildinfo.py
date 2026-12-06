@@ -16,33 +16,21 @@ class BuildInfoTests(unittest.TestCase):
             buildinfo._gateway_sha = ""
             buildinfo._gateway_checked_at = 0.0
 
-    def test_footer_uses_short_shas_and_built_ago(self):
+    def test_footer_uses_short_shas(self):
         with patch("app.buildinfo.IMAGE_GIT_SHA", "7a03596abcdef"), patch(
-            "app.buildinfo.IMAGE_YTDLP_VERSION", "2026.12.06"
-        ), patch(
-            "app.buildinfo.IMAGE_BUILT_AT", "2026-12-06T20:00:00Z"
-        ), patch(
             "app.buildinfo.gateway_git_sha", return_value="7a03596"
-        ), patch(
-            "app.buildinfo.format_ago", side_effect=["6h ago", "2 min ago"]
         ):
             footer = footer_context()
         self.assertEqual(footer["app_sha"], "7a03596")
         self.assertEqual(footer["gateway_sha"], "7a03596")
-        self.assertEqual(footer["ytdlp"], "2026.12.06")
-        self.assertEqual(footer["built_ago"], "6h ago")
-        self.assertEqual(footer["up_ago"], "2 min ago")
 
     def test_footer_falls_back_when_sha_missing(self):
         with patch("app.buildinfo.IMAGE_GIT_SHA", "unknown"), patch(
-            "app.buildinfo.IMAGE_YTDLP_VERSION", ""
-        ), patch("app.buildinfo.IMAGE_BUILT_AT", ""), patch(
             "app.buildinfo.gateway_git_sha", return_value=""
         ):
             footer = footer_context()
         self.assertEqual(footer["app_sha"], "dev")
         self.assertEqual(footer["gateway_sha"], "—")
-        self.assertEqual(footer["built_ago"], "")
 
     def test_gateway_sha_reads_status_payload(self):
         class FakeResponse:
@@ -73,20 +61,12 @@ class BuildInfoTests(unittest.TestCase):
             self.assertEqual(gateway_git_sha(force=True), "aaaaaaa")
 
     def test_base_footer_shows_version_line(self):
-        fake_footer = {
-            "app_sha": "7a03596",
-            "gateway_sha": "7a03596",
-            "ytdlp": "2026.12.06",
-            "built_ago": "1h ago",
-            "up_ago": "3 min ago",
-        }
+        fake_footer = {"app_sha": "7a03596", "gateway_sha": "7a03596"}
         with patch.dict(templates.env.globals, {"get_footer": lambda: fake_footer}):
             html = templates.env.get_template("base.html").render()
-        self.assertIn("vkget 7a03596", html)
-        self.assertIn("vpn-gateway 7a03596", html)
-        self.assertIn("yt-dlp 2026.12.06", html)
-        self.assertIn("built 1h ago", html)
-        self.assertIn("up 3 min ago", html)
+        self.assertIn("vkget 7a03596 · vpn-gateway 7a03596", html)
+        self.assertNotIn("yt-dlp", html)
+        self.assertNotIn("built ", html)
         self.assertNotIn("≤720P", html)
         self.assertNotIn("ONE DOWNLOAD AT A TIME", html)
 
@@ -98,6 +78,48 @@ class GatewayStatusShaTests(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "vpn-gateway" / "server.py").read_text()
         self.assertIn("GIT_SHA = (os.getenv(\"VKGET_GIT_SHA\") or \"\").strip()", source)
         self.assertIn('"git_sha": GIT_SHA', source)
+
+
+class VpnPolicyButtonTests(unittest.TestCase):
+    def test_enable_and_disable_share_button_size(self):
+        vpn_off = {
+            "enabled": False,
+            "fallback_to_direct": True,
+            "status": "OFF",
+            "profile": None,
+            "profile_name": None,
+            "profile_type": None,
+            "gateway_available": True,
+            "gateway_label": "ONLINE",
+            "gateway_detail": "",
+            "connected": False,
+            "holder": None,
+            "holder_label": "",
+            "busy": False,
+            "exit_ip": None,
+            "exit_country": None,
+            "last_connected": "NEVER",
+            "last_error": None,
+        }
+        vpn_on = dict(vpn_off)
+        vpn_on.update(
+            {
+                "enabled": True,
+                "status": "ON",
+                "profile": {"id": 1, "name": "UA"},
+                "profile_name": "UA",
+                "profile_type": "WireGuard",
+            }
+        )
+        off_html = templates.env.get_template("vpn.html").render(
+            vpn=vpn_off, profiles=[], flash=None
+        )
+        on_html = templates.env.get_template("vpn.html").render(
+            vpn=vpn_on, profiles=[], flash=None
+        )
+        self.assertRegex(off_html, r"<button type=\"submit\">ENABLE VPN</button>")
+        self.assertRegex(on_html, r"<button class=\"danger\" type=\"submit\">DISABLE VPN</button>")
+        self.assertNotIn("small danger", on_html)
 
 
 if __name__ == "__main__":

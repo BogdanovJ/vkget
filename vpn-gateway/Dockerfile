@@ -4,9 +4,7 @@ FROM alpine:3.24
 # so build the small upstream binary instead of depending on apk.
 ARG MICROSOCKS_VERSION=1.0.5
 ARG VKGET_GIT_SHA=unknown
-ARG VKGET_BUILT_AT=
 ENV VKGET_GIT_SHA=${VKGET_GIT_SHA}
-ENV VKGET_BUILT_AT=${VKGET_BUILT_AT}
 
 RUN apk add --no-cache \
         openvpn \

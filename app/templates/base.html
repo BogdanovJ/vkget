@@ -23,19 +23,9 @@
     {% block content %}{% endblock %}
   </main>
 
-  {% set footer = get_footer() if get_footer is defined else {
-    "app_sha": "dev",
-    "gateway_sha": "—",
-    "ytdlp": "",
-    "built_ago": "",
-    "up_ago": ""
-  } %}
+  {% set footer = get_footer() if get_footer is defined else {"app_sha": "dev", "gateway_sha": "—"} %}
   <footer class="build-footer">
-    <span>vkget {{ footer.app_sha }}</span>
-    <span>vpn-gateway {{ footer.gateway_sha }}</span>
-    {% if footer.ytdlp %}<span>yt-dlp {{ footer.ytdlp }}</span>{% endif %}
-    {% if footer.built_ago %}<span>built {{ footer.built_ago }}</span>{% endif %}
-    {% if footer.up_ago %}<span>up {{ footer.up_ago }}</span>{% endif %}
+    vkget {{ footer.app_sha }} · vpn-gateway {{ footer.gateway_sha }}
   </footer>
 </body>
 </html>
