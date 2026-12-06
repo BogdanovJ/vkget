@@ -207,6 +207,90 @@ class FakeQueuedVideo:
         return self._video.display_title()
 
 
+def _idle_vpn(*, enabled: bool = True, connected: bool = False) -> dict:
+    return {
+        "enabled": enabled,
+        "fallback_to_direct": True,
+        "status": "ON" if enabled else "OFF",
+        "profile": {"id": 1, "name": "UA"} if enabled else None,
+        "profile_name": "UA" if enabled else None,
+        "profile_type": "WireGuard" if enabled else None,
+        "gateway_available": True,
+        "gateway_label": "ONLINE",
+        "gateway_detail": "",
+        "connected": connected,
+        "holder": "download" if connected else None,
+        "holder_label": "DOWNLOAD" if connected else "",
+        "busy": False,
+        "exit_ip": "149.102.240.86" if connected else None,
+        "exit_country": "UA" if connected else None,
+        "last_connected": "NEVER",
+        "last_error": None,
+    }
+
+
+class VpnIdleCopyTests(unittest.TestCase):
+    def test_home_shows_standing_by_when_policy_on_and_idle(self):
+        html = templates.env.get_template("index.html").render(
+            counts={
+                "subscriptions": 0,
+                "queued": 0,
+                "downloading": 0,
+                "completed": 0,
+            },
+            recent=[],
+            subs=[],
+            next_scan={"when": "NONE", "title": None},
+            next_download={"when": "NONE", "title": None},
+            max_height=720,
+            vpn=_idle_vpn(enabled=True, connected=False),
+        )
+        self.assertIn("TUNNEL STANDING BY", html)
+        self.assertNotIn("DISCONNECTED", html)
+        self.assertNotIn("tunnel is down", html.lower())
+
+    def test_home_shows_idle_when_policy_off(self):
+        html = templates.env.get_template("index.html").render(
+            counts={
+                "subscriptions": 0,
+                "queued": 0,
+                "downloading": 0,
+                "completed": 0,
+            },
+            recent=[],
+            subs=[],
+            next_scan={"when": "NONE", "title": None},
+            next_download={"when": "NONE", "title": None},
+            max_height=720,
+            vpn=_idle_vpn(enabled=False, connected=False),
+        )
+        self.assertIn("TUNNEL IDLE", html)
+        self.assertNotIn("DISCONNECTED", html)
+
+    def test_vpn_page_standing_by_when_policy_on_and_idle(self):
+        html = templates.env.get_template("vpn.html").render(
+            vpn=_idle_vpn(enabled=True, connected=False),
+            profiles=[],
+            flash=None,
+        )
+        self.assertIn("STANDING BY", html)
+        self.assertIn("Connects for the next download or Test", html)
+        self.assertIn("the tunnel stays down between jobs", html)
+        self.assertNotIn("DISCONNECTED", html)
+        self.assertNotIn("tunnel is down", html.lower())
+        self.assertNotIn("No live exit IP", html)
+
+    def test_vpn_page_idle_when_policy_off(self):
+        html = templates.env.get_template("vpn.html").render(
+            vpn=_idle_vpn(enabled=False, connected=False),
+            profiles=[],
+            flash=None,
+        )
+        self.assertIn("IDLE", html)
+        self.assertIn("Downloads use the normal connection", html)
+        self.assertNotIn("DISCONNECTED", html)
+
+
 class QueueTitleDisplayTests(unittest.TestCase):
     def test_url_bit_title_displays_channel_not_id(self):
         video = Video(

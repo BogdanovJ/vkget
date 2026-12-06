@@ -30,8 +30,8 @@
   {% else %}
   <p>
     {% if vpn.profile %}
-    Selected profile <strong>{{ vpn.profile_name }}</strong>
-    <small>{{ vpn.profile_type }}</small>
+    Downloads will use <strong>{{ vpn.profile_name }}</strong>
+    <small>{{ vpn.profile_type }}</small>; the tunnel stays down between jobs.
     {% else %}
     No profile selected — add one below before downloads can use the tunnel.
     {% endif %}
@@ -50,15 +50,21 @@
 <section class="panel vpn-routing">
   <h2>LIVE TUNNEL</h2>
   <p>
-    {{ "CONNECTED" if vpn.connected else "IDLE" }}
-    {% if vpn.connected and vpn.holder_label %}
-    <small>· HELD BY {{ vpn.holder_label }}</small>
+    {% if vpn.connected %}
+    CONNECTED
+    {% if vpn.holder_label %}<small>· HELD BY {{ vpn.holder_label }}</small>{% endif %}
+    {% elif vpn.enabled %}
+    STANDING BY
+    {% else %}
+    IDLE
     {% endif %}
   </p>
   {% if vpn.connected and vpn.exit_ip %}
   <p class="muted">{{ vpn.exit_ip }}{% if vpn.exit_country %} · {{ vpn.exit_country }}{% endif %}</p>
+  {% elif vpn.enabled and not vpn.connected %}
+  <p class="muted">Connects for the next download or Test — policy ON does not keep the tunnel up.</p>
   {% elif not vpn.connected %}
-  <p class="muted">Tunnel is only up during Test or an active VPN download — not while policy is merely ON.</p>
+  <p class="muted">Downloads use the normal connection.</p>
   {% endif %}
   <div class="meta">
     <span>GATEWAY {{ vpn.gateway_label }}</span>
