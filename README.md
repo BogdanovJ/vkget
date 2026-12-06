@@ -142,7 +142,7 @@ Four pieces only — Dependabot config plus three Actions workflows (`test`, `pu
 3. **Publish** builds `linux/arm64` images to GHCR (`:latest` + `:<short-sha>`), then keeps the newest **10** tagged versions of each package (also runs weekly / manual cleanup-only via workflow_dispatch).
 4. **homeLab** Renovate updates `apps/vkget` image tag+digest pins; Flux rolls the cluster. Do not use untagged `:latest` in the Deployment.
 
-Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.11.23`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
+Manual bumps still work: change `YTDLP_VERSION` in the Dockerfile (currently `2026.12.06`), merge to `main`, wait for Publish, then Renovate/Flux on homeLab.
 
 `/healthz` stays a cheap liveness probe and does not call GitHub.
 
