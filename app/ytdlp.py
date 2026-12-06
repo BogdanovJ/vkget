@@ -105,8 +105,15 @@ def normalize_vk_url(url: str) -> str:
 
 
 _IDENTITY_QUERY_KEYS = frozenset({"album_id", "section"})
-_AT_PATH_RE = re.compile(r"^/(?:video|videos)/(@[^/]+)$", re.I)
-_PLAYLIST_PATH_RE = re.compile(r"^/(?:video/)?playlist/(-?\d+_\d+)$", re.I)
+# Bare /@handle and /video(s)/@handle (VK's current channel URLs).
+_AT_PATH_RE = re.compile(r"^/(?:(?:video|videos)/)?(@[^/]+)(?:/all)?$", re.I)
+_PLAYLIST_PATH_RE = re.compile(r"^/(?:video/)?playlist/(-?\d+_-?\d+)$", re.I)
+# Numeric screen names embed the owner id; yt-dlp's @ path needs removed
+# webpage cursor data, but playlist/<oid>_-2 still lists the channel.
+_NUMERIC_AT_RE = re.compile(
+    r"^/@(?P<kind>club|public|event|id)(?P<id>\d+)(?:/all)?$",
+    re.I,
+)
 
 
 def _vk_identity_host(host: str) -> str | None:
@@ -125,11 +132,63 @@ def _vk_identity_host(host: str) -> str | None:
     return None
 
 
+def _numeric_at_owner_id(at_handle: str) -> str | None:
+    """Map @club123 / @id123 to VK owner id (clubs/publics/events are negative)."""
+    match = _NUMERIC_AT_RE.match("/" + at_handle.lstrip("/"))
+    if not match:
+        return None
+    kind = match.group("kind").lower()
+    num = match.group("id")
+    if kind == "id":
+        return num
+    return f"-{num}"
+
+
+def _playlist_path_for_owner(owner_id: str) -> str:
+    return f"/playlist/{owner_id}_-2"
+
+
+def expand_numeric_at_channel(url: str) -> str | None:
+    """Rewrite @club/@public/@event/@id URLs to playlist/<oid>_-2.
+
+    yt-dlp's vk:uservideos @ handle path fails with "Unable to extract cursor
+    data" after VK dropped `var newCur`. The playlist id form still works when
+    the handle embeds a numeric owner id.
+    """
+    normalized = normalize_vk_url(url)
+    parsed = urlparse(normalized)
+    if not _vk_identity_host(parsed.hostname or ""):
+        return None
+    path = unquote(parsed.path or "")
+    if len(path) > 1:
+        path = path.rstrip("/")
+    match = _AT_PATH_RE.match(path)
+    if not match:
+        return None
+    owner_id = _numeric_at_owner_id(match.group(1))
+    if not owner_id:
+        return None
+    return urlunparse(
+        (
+            parsed.scheme or "https",
+            parsed.netloc,
+            _playlist_path_for_owner(owner_id),
+            "",
+            "",
+            "",
+        )
+    )
+
+
 def _canonical_vk_subscription_path(path: str) -> str:
     """One path for the channel page and for a playlist id."""
     match = _AT_PATH_RE.match(path)
     if match:
-        return "/" + match.group(1)
+        at_handle = match.group(1)
+        owner_id = _numeric_at_owner_id(at_handle)
+        if owner_id:
+            return _playlist_path_for_owner(owner_id)
+        return "/" + at_handle
     match = _PLAYLIST_PATH_RE.match(path)
     if match:
         return "/playlist/" + match.group(1)
@@ -215,12 +274,25 @@ def mirror_url(url: str) -> str:
 
 
 def scan_url_candidates(url: str) -> list[str]:
-    """Playlists/channels: vkvideo.ru first, then vk.com."""
-    primary = to_vkvideo(url)
-    secondary = to_vk_com(url)
-    if secondary == primary:
-        return [primary]
-    return [primary, secondary]
+    """Playlists/channels: vkvideo.ru first, then vk.com.
+
+    Numeric @club/@id handles are tried as playlist/<oid>_-2 first so scans
+    work while yt-dlp's @ cursor scraping is broken.
+    """
+    ordered: list[str] = []
+    expanded = expand_numeric_at_channel(url)
+    for candidate in (
+        *(
+            (to_vkvideo(expanded), to_vk_com(expanded))
+            if expanded
+            else ()
+        ),
+        to_vkvideo(url),
+        to_vk_com(url),
+    ):
+        if candidate and candidate not in ordered:
+            ordered.append(candidate)
+    return ordered or [normalize_vk_url(url)]
 
 
 def download_url_candidates(url: str) -> list[str]:

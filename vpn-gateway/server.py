@@ -41,6 +41,7 @@ _state = {
     "proc": None,
     "iface": None,
     "wg_endpoint_route": None,
+    "wg_saved_default": None,
     "holder": None,
 }
 
@@ -101,37 +102,80 @@ def _ip_run(args: list[str]) -> None:
 
 
 def _parse_route_via_dev(stdout: str) -> tuple[str | None, str | None]:
-    parts = (stdout or "").split()
+    # Only the first line: `ip route get` appends a "cache" line.
+    line = (stdout or "").splitlines()[0] if (stdout or "").strip() else ""
+    parts = line.split()
     via = parts[parts.index("via") + 1] if "via" in parts else None
     dev = parts[parts.index("dev") + 1] if "dev" in parts else None
+    if dev in {"lo"} or (dev and dev.startswith("wg")):
+        return via, None
     return via, dev
 
 
-def _route_to_host(host: str) -> tuple[str | None, str | None]:
-    """Resolve the underlay path to the WireGuard endpoint.
-
-    Prefer `ip route get <host>` so pods without a classic default route still
-    work. Fall back to `ip route show default`.
-    """
-    result = subprocess.run(
-        ["ip", "-4", "route", "get", host],
+def _ip_cmd(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["ip", *args],
         capture_output=True,
         text=True,
         check=False,
         timeout=5,
     )
+
+
+def _cni_gateway_for_dev(dev: str) -> str | None:
+    """Guess the CNI gateway as the .1 of the interface's IPv4 prefix."""
+    result = _ip_cmd("-4", "-o", "addr", "show", "dev", dev)
+    for line in (result.stdout or "").splitlines():
+        parts = line.split()
+        if "inet" not in parts:
+            continue
+        addr = parts[parts.index("inet") + 1]
+        if "/" not in addr:
+            continue
+        ip, _, prefix = addr.partition("/")
+        try:
+            prefix_len = int(prefix)
+        except ValueError:
+            continue
+        if prefix_len < 8 or prefix_len > 30:
+            continue
+        octets = ip.split(".")
+        if len(octets) != 4:
+            continue
+        octets[-1] = "1"
+        return ".".join(octets)
+    return None
+
+
+def _route_to_host(host: str) -> tuple[str | None, str | None]:
+    """Resolve the underlay path to the WireGuard endpoint / internet."""
+    result = _ip_cmd("-4", "route", "get", host)
     if result.returncode == 0:
         via, dev = _parse_route_via_dev(result.stdout)
         if dev:
             return via, dev
-    result = subprocess.run(
-        ["ip", "-4", "route", "show", "default"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=5,
-    )
-    return _parse_route_via_dev(result.stdout)
+    result = _ip_cmd("-4", "route", "show", "default")
+    via, dev = _parse_route_via_dev(result.stdout)
+    if dev:
+        return via, dev
+    # After a failed session, default via wg0 may be gone. Recover from any
+    # remaining underlay route or the primary non-loopback IPv4 interface.
+    result = _ip_cmd("-4", "route", "show")
+    for line in (result.stdout or "").splitlines():
+        via, dev = _parse_route_via_dev(line)
+        if dev and via:
+            return via, dev
+    result = _ip_cmd("-4", "-o", "addr", "show", "up")
+    for line in (result.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        dev = parts[1]
+        if dev == "lo" or dev.startswith("wg"):
+            continue
+        via = _cni_gateway_for_dev(dev)
+        return via, dev
+    return None, None
 
 
 def _parse_wg_peer(config: str) -> tuple[str | None, list[str]]:
@@ -168,10 +212,11 @@ def _is_ipv4_host(host: str) -> bool:
         return False
 
 
-def _wg_apply_routes(config: str) -> str | None:
+def _wg_apply_routes(config: str) -> tuple[str | None, tuple[str | None, str | None] | None]:
     """Install AllowedIPs via wg0 without wg-quick fwmark/sysctl.
 
-    Returns the endpoint /32 host route (if added) so disconnect can remove it.
+    Returns (endpoint_/32_route, saved_default) so disconnect can restore the
+    underlay default that we replace with `default dev wg0`.
     """
     endpoint, allowed = _parse_wg_peer(config)
     if not endpoint or not allowed:
@@ -185,19 +230,21 @@ def _wg_apply_routes(config: str) -> str | None:
         via, dev = _route_to_host("1.1.1.1")
     if not dev:
         raise RuntimeError("no underlay IPv4 route before WireGuard")
+    if _is_ipv4_host(host) and not via:
+        via = _cni_gateway_for_dev(dev)
+    if _is_ipv4_host(host) and not via:
+        raise RuntimeError(f"no underlay gateway on {dev} before WireGuard")
+
+    saved_default = _parse_route_via_dev(_ip_cmd("-4", "route", "show", "default").stdout)
+    if not saved_default[1]:
+        saved_default = (via, dev)
 
     endpoint_route = None
     if _is_ipv4_host(host):
         endpoint_route = f"{host}/32"
-        if via:
-            _ip_run(["-4", "route", "replace", endpoint_route, "via", via, "dev", dev])
-        else:
-            _ip_run(["-4", "route", "replace", endpoint_route, "dev", dev])
+        _ip_run(["-4", "route", "replace", endpoint_route, "via", via, "dev", dev])
         for cidr in PRESERVE_CIDRS:
-            if via:
-                _ip_run(["-4", "route", "replace", cidr, "via", via, "dev", dev])
-            else:
-                _ip_run(["-4", "route", "replace", cidr, "dev", dev])
+            _ip_run(["-4", "route", "replace", cidr, "via", via, "dev", dev])
 
     for cidr in allowed:
         if cidr == "0.0.0.0/0":
@@ -218,7 +265,7 @@ def _wg_apply_routes(config: str) -> str | None:
             )
         else:
             _ip_run(["-4", "route", "replace", cidr, "dev", "wg0"])
-    return endpoint_route
+    return endpoint_route, saved_default
 
 
 def _wg_clear_endpoint_route(route: str | None) -> None:
@@ -232,14 +279,32 @@ def _wg_clear_endpoint_route(route: str | None) -> None:
     )
 
 
+def _wg_restore_default(saved: tuple[str | None, str | None] | None) -> None:
+    if not saved:
+        return
+    via, dev = saved
+    if not dev:
+        return
+    try:
+        if via:
+            _ip_run(["-4", "route", "replace", "default", "via", via, "dev", dev])
+        else:
+            _ip_run(["-4", "route", "replace", "default", "dev", dev])
+    except RuntimeError as exc:
+        _log(f"failed to restore underlay default route: {exc}")
+
+
 def _cleanup_locked() -> None:
     proc = _state.get("proc")
     workdir = _state.get("workdir")
     vpn_type = _state.get("type")
     endpoint_route = _state.get("wg_endpoint_route")
+    saved_default = _state.get("wg_saved_default")
     _terminate(proc)
     if vpn_type == "wireguard":
         _wg_down(workdir)
+        # wg0 is gone; put the cluster default back or the next connect has no underlay.
+        _wg_restore_default(saved_default)
         _wg_clear_endpoint_route(endpoint_route)
     if workdir:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -252,6 +317,7 @@ def _cleanup_locked() -> None:
         "proc": None,
         "iface": None,
         "wg_endpoint_route": None,
+        "wg_saved_default": None,
         "holder": None,
     })
 
@@ -462,7 +528,7 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
         return 502, {"ok": False, "detail": detail}
 
     try:
-        endpoint_route = _wg_apply_routes(sanitized)
+        endpoint_route, saved_default = _wg_apply_routes(sanitized)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         with _lock:
             _cleanup_locked()
@@ -480,6 +546,7 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
             "proc": None,
             "iface": "wg0",
             "wg_endpoint_route": endpoint_route,
+            "wg_saved_default": saved_default,
             "holder": holder,
         })
     _log("WireGuard connected")

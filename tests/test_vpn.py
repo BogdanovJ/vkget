@@ -470,21 +470,74 @@ class GatewayTests(unittest.TestCase):
             calls.append(list(args))
             stdout = ""
             if args[:4] == ["ip", "-4", "route", "get"]:
-                stdout = f"{args[4]} via 10.42.0.1 dev eth0 src 10.42.0.10 uid 0"
+                stdout = (
+                    f"{args[4]} via 10.42.0.1 dev eth0 src 10.42.0.10 uid 0\n"
+                    "    cache"
+                )
+            elif args[:4] == ["ip", "-4", "route", "show"] and args[-1:] == ["default"]:
+                stdout = "default via 10.42.0.1 dev eth0"
             return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
 
         config = (
             VALID_WG.replace("AllowedIPs = 0.0.0.0/0", "AllowedIPs = 0.0.0.0/0, ::/0")
         )
         with patch("server.subprocess.run", side_effect=fake_run):
-            route = _wg_apply_routes(config)
+            route, saved = _wg_apply_routes(config)
         self.assertEqual(route, "185.10.20.30/32")
+        self.assertEqual(saved, ("10.42.0.1", "eth0"))
         joined = [" ".join(c) for c in calls]
         self.assertTrue(any("route get 185.10.20.30" in j for j in joined))
         self.assertTrue(any("route replace 185.10.20.30/32 via 10.42.0.1 dev eth0" in j for j in joined))
         self.assertTrue(any("route replace default dev wg0" in j for j in joined))
         self.assertTrue(any("10.42.0.0/16" in j for j in joined))
         self.assertTrue(any("10.43.0.0/16" in j for j in joined))
+
+    def test_wg_apply_routes_recovers_without_default(self):
+        from server import _wg_apply_routes
+
+        def fake_run(args, **kwargs):
+            stdout = ""
+            if args[:4] == ["ip", "-4", "route", "get"]:
+                return SimpleNamespace(returncode=2, stdout="", stderr="Network is unreachable")
+            if args[:4] == ["ip", "-4", "route", "show"] and args[-1:] == ["default"]:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            if args[:4] == ["ip", "-4", "route", "show"]:
+                stdout = "10.42.0.0/24 dev eth0 proto kernel scope link src 10.42.0.15"
+            if args[:5] == ["ip", "-4", "-o", "addr", "show"]:
+                stdout = "2: eth0    inet 10.42.0.15/24 scope global eth0"
+            return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+        with patch("server.subprocess.run", side_effect=fake_run):
+            route, saved = _wg_apply_routes(VALID_WG)
+        self.assertEqual(route, "185.10.20.30/32")
+        self.assertEqual(saved, ("10.42.0.1", "eth0"))
+
+    def test_wg_restore_default_on_cleanup(self):
+        from server import _cleanup_locked, _state
+
+        calls: list[list[str]] = []
+
+        def fake_run(args, **kwargs):
+            calls.append(list(args))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        _state.update({
+            "connected": True,
+            "type": "wireguard",
+            "workdir": None,
+            "proc": None,
+            "wg_endpoint_route": "185.10.20.30/32",
+            "wg_saved_default": ("10.42.0.1", "eth0"),
+            "holder": "test",
+        })
+        with patch("server.subprocess.run", side_effect=fake_run):
+            _cleanup_locked()
+        joined = [" ".join(c) for c in calls]
+        self.assertTrue(
+            any("route replace default via 10.42.0.1 dev eth0" in j for j in joined)
+        )
+        self.assertIsNone(_state["wg_saved_default"])
+        self.assertFalse(_state["connected"])
 
     def test_disconnect_blocks_non_download_holder(self):
         from server import _state, disconnect

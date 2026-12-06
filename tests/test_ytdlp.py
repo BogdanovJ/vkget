@@ -155,6 +155,28 @@ class UrlConversionTests(unittest.TestCase):
             ],
         )
 
+    def test_scan_rewrites_numeric_at_club_to_playlist(self):
+        from app.ytdlp import expand_numeric_at_channel
+
+        self.assertEqual(
+            expand_numeric_at_channel("https://vkvideo.ru/@club228141077"),
+            "https://vkvideo.ru/playlist/-228141077_-2",
+        )
+        self.assertEqual(
+            expand_numeric_at_channel("https://vk.com/video/@id12345/all"),
+            "https://vk.com/playlist/12345_-2",
+        )
+        self.assertIsNone(expand_numeric_at_channel("https://vkvideo.ru/@shows"))
+        self.assertEqual(
+            scan_url_candidates("https://vkvideo.ru/@club228141077"),
+            [
+                "https://vkvideo.ru/playlist/-228141077_-2",
+                "https://vk.com/playlist/-228141077_-2",
+                "https://vkvideo.ru/@club228141077",
+                "https://vk.com/@club228141077",
+            ],
+        )
+
     def test_download_prefers_vk_com(self):
         self.assertEqual(
             download_url_candidates("https://vkvideo.ru/video-1_2"),
@@ -206,6 +228,22 @@ class UrlConversionTests(unittest.TestCase):
         self.assertEqual(
             subscription_source_key("https://www.vk.ru/videos/@shows/"),
             channel,
+        )
+
+    def test_subscription_key_collapses_numeric_at_club_to_playlist(self):
+        from app.ytdlp import subscription_source_key
+
+        club = subscription_source_key("https://vkvideo.ru/@club228141077")
+        playlist = subscription_source_key(
+            "https://vk.com/playlist/-228141077_-2"
+        )
+        public = subscription_source_key("https://vk.com/video/@public228141077")
+        self.assertEqual(club, "vkvideo.ru/playlist/-228141077_-2")
+        self.assertEqual(playlist, club)
+        self.assertEqual(public, club)
+        self.assertEqual(
+            subscription_source_key("https://vkvideo.ru/@id42"),
+            "vkvideo.ru/playlist/42_-2",
         )
 
     def test_subscription_key_keeps_distinct_playlists(self):
