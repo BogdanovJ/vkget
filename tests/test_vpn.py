@@ -196,6 +196,16 @@ class ValidationTests(unittest.TestCase):
         self.assertIn("[Peer]", cleaned.text)
         self.assertIn("185.10.20.30:51820", cleaned.endpoint)
 
+    def test_wireguard_dns_accepted_but_stripped(self):
+        with_dns = VALID_WG.replace(
+            "Address = 10.0.0.2/32\n",
+            "Address = 10.0.0.2/32\nDNS = 10.64.0.1\n",
+        )
+        cleaned = sanitize_wireguard(with_dns)
+        self.assertIn("Address = 10.0.0.2/32", cleaned.text)
+        self.assertNotIn("DNS", cleaned.text)
+        self.assertIn("[Peer]", cleaned.text)
+
     def test_malformed_wireguard_rejected(self):
         with self.assertRaises(WireGuardError) as ctx:
             sanitize_wireguard("[Interface]\nPrivateKey = nope\n")
@@ -413,6 +423,18 @@ class GatewayTests(unittest.TestCase):
         )
         if gateway_dir not in sys.path:
             sys.path.insert(0, gateway_dir)
+
+    def test_wireguard_dns_accepted_but_stripped(self):
+        from wg import sanitize_wireguard as sanitize_gateway_wg
+
+        with_dns = VALID_WG.replace(
+            "Address = 10.0.0.2/32\n",
+            "Address = 10.0.0.2/32\nDNS = 10.64.0.1\n",
+        )
+        cleaned = sanitize_gateway_wg(with_dns)
+        self.assertIn("Address = 10.0.0.2/32", cleaned)
+        self.assertNotIn("DNS", cleaned)
+        self.assertIn("[Peer]", cleaned)
 
     def test_broken_pipe_is_swallowed(self):
         from server import write_http_body
