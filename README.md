@@ -82,7 +82,11 @@ Supported VPN types:
 
 VPN configuration is managed from the web UI. When VPN is disabled, vkget downloads exactly as normal. When VPN is enabled, yt-dlp can use the selected VPN profile. If "Fallback to direct" is enabled and the VPN cannot connect or the VPN-routed download fails, vkget automatically retries using its normal direct connection.
 
-Only yt-dlp download attempts use a SOCKS proxy on a dedicated `vkget-vpn-gateway` Deployment. That gateway is the only container with `NET_ADMIN` and `/dev/net/tun`. The vkget app container stays unprivileged. The gateway Service has no Ingress. WireGuard paste quirks for the in-cluster gateway: `DNS=` is stripped (openresolv cannot rewrite kubelet `resolv.conf`), and `Table=`/`FwMark` are forced to `Table = off` so `wg-quick` does not set `net.ipv4.conf.all.src_valid_mark` (read-only in the pod). The gateway then installs AllowedIPs routes itself, keeping pod/service CIDRs (`VPN_PRESERVE_CIDRS`, default `10.42.0.0/16,10.43.0.0/16`) on the cluster network.
+Only yt-dlp download attempts use a SOCKS proxy on a dedicated `vkget-vpn-gateway` Deployment. That gateway is the only container with `NET_ADMIN` and `/dev/net/tun`. The vkget app container stays unprivileged. The gateway Service has no Ingress.
+
+**State ownership:** SQLite holds policy (enabled, selected profile, fallback) and profile history. The gateway process holds the live tunnel and a session `holder` (`download` / `test` / `manual`). The `/vpn` page splits Policy / Live tunnel / Profiles so history is not shown as live status. Disable/Test/Disconnect are blocked only while `holder=download` (a download actually owns the tunnel), not merely because a queue row is `DOWNLOADING` after fallback-to-direct.
+
+**WireGuard in-cluster quirks:** `DNS=` is stripped (openresolv cannot rewrite kubelet `resolv.conf`). `Table=`/`FwMark` are forced to `Table = off` so `wg-quick` does not set `net.ipv4.conf.all.src_valid_mark` (read-only in the pod). The gateway installs AllowedIPs routes via `ip route get` for the peer endpoint, keeping pod/service CIDRs (`VPN_PRESERVE_CIDRS`, default `10.42.0.0/16,10.43.0.0/16`) on the cluster network. App validates configs on save; the gateway re-sanitizes on connect for bring-up policy.
 
 The UI `/vpn` page is the master switch and profile manager. Runtime ON/OFF is stored in the app database (`app_state`) and overrides the `VPN_ENABLED` environment default.
 

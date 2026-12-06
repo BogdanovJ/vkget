@@ -63,7 +63,8 @@ async def download_with_vpn(download_fn, url: str, *args, **kwargs):
             name=profile_name,
             vpn_type=profile_type,
             config_text=profile_config,
-        )
+        ),
+        holder="download",
     )
     if not result.ok:
         print(f"vkget: VPN connection failed: {result.detail}", flush=True)
@@ -77,7 +78,7 @@ async def download_with_vpn(download_fn, url: str, *args, **kwargs):
 
     print("vkget: yt-dlp using VPN proxy", flush=True)
     if not accepts_proxy(download_fn):
-        await manager.disconnect()
+        await manager.disconnect(holder="download", force=True)
         print("vkget: download function does not support VPN proxy", flush=True)
         if allow_fallback:
             print("vkget: VPN fallback enabled, retrying direct", flush=True)
@@ -91,10 +92,10 @@ async def download_with_vpn(download_fn, url: str, *args, **kwargs):
             **kwargs,
         )
     except TypeError:
-        await manager.disconnect()
+        await manager.disconnect(holder="download", force=True)
         raise
     except Exception as exc:
-        await manager.disconnect()
+        await manager.disconnect(holder="download", force=True)
         detail = f"{type(exc).__name__}: {exc}"
         print(f"vkget: VPN-routed download failed: {detail}", flush=True)
         with SessionLocal() as db:
@@ -109,7 +110,7 @@ async def download_with_vpn(download_fn, url: str, *args, **kwargs):
     if rc == 0:
         with SessionLocal() as db:
             mark_profile_success(db, profile_id)
-        await manager.disconnect()
+        await manager.disconnect(holder="download", force=True)
         return rc, path, log
 
     print(
@@ -117,7 +118,7 @@ async def download_with_vpn(download_fn, url: str, *args, **kwargs):
         flush=True,
     )
     print("vkget: disconnecting VPN", flush=True)
-    await manager.disconnect()
+    await manager.disconnect(holder="download", force=True)
     with SessionLocal() as db:
         mark_profile_failure(db, profile_id, (log or "VPN download failed")[-400:])
     if allow_fallback:

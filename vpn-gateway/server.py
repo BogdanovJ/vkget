@@ -29,6 +29,8 @@ PRESERVE_CIDRS = [
     if part.strip()
 ]
 
+VALID_HOLDERS = frozenset({"download", "test", "manual"})
+
 _lock = threading.RLock()
 _state = {
     "connected": False,
@@ -39,6 +41,7 @@ _state = {
     "proc": None,
     "iface": None,
     "wg_endpoint_route": None,
+    "holder": None,
 }
 
 
@@ -97,7 +100,30 @@ def _ip_run(args: list[str]) -> None:
         raise RuntimeError(detail or "ip failed")
 
 
-def _default_v4_route() -> tuple[str | None, str | None]:
+def _parse_route_via_dev(stdout: str) -> tuple[str | None, str | None]:
+    parts = (stdout or "").split()
+    via = parts[parts.index("via") + 1] if "via" in parts else None
+    dev = parts[parts.index("dev") + 1] if "dev" in parts else None
+    return via, dev
+
+
+def _route_to_host(host: str) -> tuple[str | None, str | None]:
+    """Resolve the underlay path to the WireGuard endpoint.
+
+    Prefer `ip route get <host>` so pods without a classic default route still
+    work. Fall back to `ip route show default`.
+    """
+    result = subprocess.run(
+        ["ip", "-4", "route", "get", host],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    if result.returncode == 0:
+        via, dev = _parse_route_via_dev(result.stdout)
+        if dev:
+            return via, dev
     result = subprocess.run(
         ["ip", "-4", "route", "show", "default"],
         capture_output=True,
@@ -105,10 +131,7 @@ def _default_v4_route() -> tuple[str | None, str | None]:
         check=False,
         timeout=5,
     )
-    parts = (result.stdout or "").split()
-    via = parts[parts.index("via") + 1] if "via" in parts else None
-    dev = parts[parts.index("dev") + 1] if "dev" in parts else None
-    return via, dev
+    return _parse_route_via_dev(result.stdout)
 
 
 def _parse_wg_peer(config: str) -> tuple[str | None, list[str]]:
@@ -155,9 +178,13 @@ def _wg_apply_routes(config: str) -> str | None:
         raise RuntimeError("WireGuard config missing Endpoint or AllowedIPs")
 
     host = _endpoint_host(endpoint)
-    via, dev = _default_v4_route()
+    via = dev = None
+    if _is_ipv4_host(host):
+        via, dev = _route_to_host(host)
     if not dev:
-        raise RuntimeError("no default IPv4 route before WireGuard")
+        via, dev = _route_to_host("1.1.1.1")
+    if not dev:
+        raise RuntimeError("no underlay IPv4 route before WireGuard")
 
     endpoint_route = None
     if _is_ipv4_host(host):
@@ -225,15 +252,40 @@ def _cleanup_locked() -> None:
         "proc": None,
         "iface": None,
         "wg_endpoint_route": None,
+        "holder": None,
     })
 
 
-def disconnect() -> None:
+def _normalize_holder(value) -> str:
+    holder = str(value or "manual").strip().lower()
+    if holder not in VALID_HOLDERS:
+        return "manual"
+    return holder
+
+
+def disconnect(payload: dict | None = None) -> tuple[int, dict]:
+    payload = payload or {}
+    force = bool(payload.get("force"))
+    requested = payload.get("holder")
     with _lock:
+        current = _state.get("holder")
         was_connected = bool(_state.get("connected") or _state.get("proc") or _state.get("workdir"))
+        if (
+            was_connected
+            and current == "download"
+            and not force
+            and requested not in {None, "download"}
+        ):
+            return 409, {
+                "ok": False,
+                "connected": True,
+                "holder": current,
+                "detail": "a download holds the VPN tunnel",
+            }
         _cleanup_locked()
     if was_connected:
         _log("disconnected")
+    return 200, {"ok": True, "connected": False, "holder": None}
 
 
 def _wait_for_openvpn(proc: subprocess.Popen, timeout: int) -> tuple[bool, str]:
@@ -297,7 +349,8 @@ def _connect_openvpn(payload: dict) -> tuple[int, dict]:
         os.chmod(auth_path, 0o600)
         args += ["--auth-user-pass", str(auth_path)]
 
-    _log("connecting profile type=openvpn")
+    holder = _normalize_holder(payload.get("holder"))
+    _log(f"connecting profile type=openvpn holder={holder}")
     try:
         proc = subprocess.Popen(
             args,
@@ -319,6 +372,7 @@ def _connect_openvpn(payload: dict) -> tuple[int, dict]:
             "workdir": workdir,
             "proc": proc,
             "iface": None,
+            "holder": holder,
         })
 
     ok, detail = _wait_for_openvpn(proc, CONNECT_TIMEOUT)
@@ -336,10 +390,11 @@ def _connect_openvpn(payload: dict) -> tuple[int, dict]:
             "workdir": workdir,
             "proc": proc,
             "iface": None,
+            "holder": holder,
         })
     _log("OpenVPN connected")
     _log("SOCKS routing ready")
-    return 200, {"ok": True, "connected": True, "type": "openvpn"}
+    return 200, {"ok": True, "connected": True, "type": "openvpn", "holder": holder}
 
 
 def _connect_wireguard(payload: dict) -> tuple[int, dict]:
@@ -355,7 +410,8 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
     config_path.write_text(sanitized, encoding="utf-8")
     os.chmod(config_path, 0o600)
 
-    _log("connecting profile type=wireguard")
+    holder = _normalize_holder(payload.get("holder"))
+    _log(f"connecting profile type=wireguard holder={holder}")
     with _lock:
         _state.update({
             "connected": False,
@@ -366,6 +422,7 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
             "proc": None,
             "iface": "wg0",
             "wg_endpoint_route": None,
+            "holder": holder,
         })
     try:
         result = subprocess.run(
@@ -423,10 +480,11 @@ def _connect_wireguard(payload: dict) -> tuple[int, dict]:
             "proc": None,
             "iface": "wg0",
             "wg_endpoint_route": endpoint_route,
+            "holder": holder,
         })
     _log("WireGuard connected")
     _log("SOCKS routing ready")
-    return 200, {"ok": True, "connected": True, "type": "wireguard"}
+    return 200, {"ok": True, "connected": True, "type": "wireguard", "holder": holder}
 
 
 def connect_request(payload: dict) -> tuple[int, dict]:
@@ -483,8 +541,10 @@ class Handler(BaseHTTPRequestHandler):
                 connected = bool(_state["connected"])
                 if proc is not None:
                     connected = connected and proc.poll() is None
+                holder = _state.get("holder") if connected else None
                 payload = {
                     "connected": connected,
+                    "holder": holder,
                     "type": _state["type"] if connected else None,
                     "protocol": _state["type"] if connected else None,
                     "endpoint_ip": _state["endpoint_ip"] if connected else None,
@@ -503,8 +563,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"ok": False, "detail": "invalid JSON"})
             return
         if self.path == "/disconnect":
-            disconnect()
-            self._send(200, {"ok": True, "connected": False})
+            if not isinstance(payload, dict):
+                payload = {}
+            code, body = disconnect(payload)
+            self._send(code, body)
             return
         if self.path == "/connect":
             if not isinstance(payload, dict):
@@ -519,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     def _stop(signum, _frame):
         _log(f"signal {signum}, shutting down")
-        disconnect()
+        disconnect({"force": True})
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, _stop)
@@ -530,7 +592,7 @@ def main() -> None:
     try:
         server.serve_forever()
     finally:
-        disconnect()
+        disconnect({"force": True})
         server.server_close()
 
 

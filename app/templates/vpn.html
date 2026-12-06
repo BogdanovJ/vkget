@@ -18,46 +18,60 @@
 {% endif %}
 
 <section class="panel vpn-routing">
+  <h2>POLICY</h2>
   {% if not vpn.enabled %}
-  <p>Downloads currently use the normal internet connection.</p>
+  <p>Downloads use the normal internet connection.</p>
   <div class="meta">
     <span>GATEWAY {{ vpn.gateway_label }}</span>
-    <span>TUNNEL DISCONNECTED</span>
   </div>
   <form method="post" action="/vpn/enable">
     <button type="submit">ENABLE VPN</button>
   </form>
   {% else %}
+  <p>
     {% if vpn.profile %}
-    <p>
-      <strong>{{ vpn.profile_name }}</strong>
-      <small>{{ vpn.profile_type }}</small>
-    </p>
-    <p>{{ "CONNECTED" if vpn.connected else "DISCONNECTED" }}</p>
-    {% if vpn.exit_ip %}
-    <p class="muted">{{ vpn.exit_ip }}{% if vpn.exit_country %} · {{ vpn.exit_country }}{% endif %}</p>
-    {% endif %}
+    Selected profile <strong>{{ vpn.profile_name }}</strong>
+    <small>{{ vpn.profile_type }}</small>
     {% else %}
-    <p>VPN is enabled, but no VPN profile is selected.</p>
-    <p class="muted">Add an OpenVPN or WireGuard profile to use VPN routing.</p>
+    No profile selected — add one below before downloads can use the tunnel.
     {% endif %}
-    <div class="meta">
-      <span>GATEWAY {{ vpn.gateway_label }}</span>
-      {% if not vpn.gateway_available and vpn.gateway_detail %}
-      <span>{{ vpn.gateway_detail }}</span>
-      {% endif %}
-      <span>FALLBACK TO DIRECT {{ "ON" if vpn.fallback_to_direct else "OFF" }}</span>
-    </div>
-    <div class="actions">
-      {% if vpn.connected %}
-      <form method="post" action="/vpn/disconnect">
-        <button class="small" type="submit">DISCONNECT</button>
-      </form>
-      {% endif %}
-      <form method="post" action="/vpn/disable">
-        <button class="small danger" type="submit">DISABLE VPN</button>
-      </form>
-    </div>
+  </p>
+  <div class="meta">
+    <span>FALLBACK TO DIRECT {{ "ON" if vpn.fallback_to_direct else "OFF" }}</span>
+  </div>
+  <div class="actions">
+    <form method="post" action="/vpn/disable">
+      <button class="small danger" type="submit">DISABLE VPN</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+
+<section class="panel vpn-routing">
+  <h2>LIVE TUNNEL</h2>
+  <p>
+    {{ "CONNECTED" if vpn.connected else "DISCONNECTED" }}
+    {% if vpn.connected and vpn.holder_label %}
+    <small>· HELD BY {{ vpn.holder_label }}</small>
+    {% endif %}
+  </p>
+  {% if vpn.connected and vpn.exit_ip %}
+  <p class="muted">{{ vpn.exit_ip }}{% if vpn.exit_country %} · {{ vpn.exit_country }}{% endif %}</p>
+  {% elif not vpn.connected %}
+  <p class="muted">No live exit IP — tunnel is down. Profile history is below.</p>
+  {% endif %}
+  <div class="meta">
+    <span>GATEWAY {{ vpn.gateway_label }}</span>
+    {% if not vpn.gateway_available and vpn.gateway_detail %}
+    <span>{{ vpn.gateway_detail }}</span>
+    {% endif %}
+  </div>
+  {% if vpn.connected %}
+  <div class="actions">
+    <form method="post" action="/vpn/disconnect">
+      <button class="small" type="submit"{% if vpn.busy %} disabled title="{{ 'A download is using the VPN tunnel.' }}"{% endif %}>DISCONNECT</button>
+    </form>
+  </div>
   {% endif %}
 </section>
 
@@ -71,23 +85,23 @@
 </form>
 
 <section class="panel">
-  <h2>VPN PROFILES</h2>
+  <h2>PROFILES</h2>
   {% for p in profiles %}
   <div class="profile-card">
     <div>
       <strong>{{ p.name }}</strong>
       <small>{{ p.display_type() }} · {{ "ENABLED" if p.enabled else "DISABLED" }}{% if p.is_default %} · SELECTED{% endif %}</small>
       <small>
-        LAST CONNECTED: {{ p.last_connected_at|ago }}
+        LAST OK: {{ p.last_connected_at|ago }}
         {% if p.last_exit_ip %} · EXIT {{ p.last_exit_ip }}{% if p.last_exit_country %} / {{ p.last_exit_country }}{% endif %}{% endif %}
       </small>
       {% if p.last_error %}
-      <small class="error">{{ p.last_error }}</small>
+      <small class="error">LAST FAILURE: {{ p.last_error }}</small>
       {% endif %}
     </div>
     <div class="actions">
       <form method="post" action="/vpn/profiles/{{ p.id }}/test">
-        <button class="small" type="submit">TEST</button>
+        <button class="small" type="submit"{% if vpn.busy %} disabled{% endif %}>TEST</button>
       </form>
       <a class="buttonlike small" href="/vpn/profiles/{{ p.id }}/edit">EDIT</a>
       <form method="post" action="/vpn/profiles/{{ p.id }}/use">

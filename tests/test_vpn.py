@@ -469,8 +469,8 @@ class GatewayTests(unittest.TestCase):
         def fake_run(args, **kwargs):
             calls.append(list(args))
             stdout = ""
-            if args[:4] == ["ip", "-4", "route", "show"]:
-                stdout = "default via 10.42.0.1 dev eth0"
+            if args[:4] == ["ip", "-4", "route", "get"]:
+                stdout = f"{args[4]} via 10.42.0.1 dev eth0 src 10.42.0.10 uid 0"
             return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
 
         config = (
@@ -480,10 +480,35 @@ class GatewayTests(unittest.TestCase):
             route = _wg_apply_routes(config)
         self.assertEqual(route, "185.10.20.30/32")
         joined = [" ".join(c) for c in calls]
+        self.assertTrue(any("route get 185.10.20.30" in j for j in joined))
         self.assertTrue(any("route replace 185.10.20.30/32 via 10.42.0.1 dev eth0" in j for j in joined))
         self.assertTrue(any("route replace default dev wg0" in j for j in joined))
         self.assertTrue(any("10.42.0.0/16" in j for j in joined))
         self.assertTrue(any("10.43.0.0/16" in j for j in joined))
+
+    def test_disconnect_blocks_non_download_holder(self):
+        from server import _state, disconnect
+
+        _state.update({
+            "connected": True,
+            "holder": "download",
+            "type": "wireguard",
+            "detail": "connected",
+            "workdir": None,
+            "proc": None,
+            "iface": "wg0",
+            "wg_endpoint_route": None,
+            "endpoint_ip": None,
+        })
+        code, body = disconnect({"holder": "test"})
+        self.assertEqual(code, 409)
+        self.assertTrue(_state["connected"])
+        self.assertEqual(_state["holder"], "download")
+        self.assertIn("download", body["detail"])
+        code, body = disconnect({"force": True})
+        self.assertEqual(code, 200)
+        self.assertFalse(_state["connected"])
+        self.assertIsNone(_state["holder"])
 
     def test_broken_pipe_is_swallowed(self):
         from server import write_http_body
@@ -592,6 +617,63 @@ class GatewayStatusCopyTests(unittest.TestCase):
         self.assertEqual(status["label"], "NOT RUNNING")
         self.assertNotIn("Errno", status["detail"])
         self.assertNotIn("Name or service not known", status["detail"])
+
+    def test_busy_only_when_download_holds_tunnel(self):
+        from app.vpn.status import vpn_busy_detail
+
+        self.assertIsNone(
+            vpn_busy_detail({"connected": False, "holder": None})
+        )
+        self.assertIsNone(
+            vpn_busy_detail({"connected": True, "holder": "test"})
+        )
+        self.assertIn(
+            "download",
+            vpn_busy_detail({"connected": True, "holder": "download"}) or "",
+        )
+
+    def test_dashboard_hides_stale_exit_when_disconnected(self):
+        from app.vpn.status import vpn_dashboard_status
+
+        profile = SimpleNamespace(
+            name="Amsterdam",
+            display_type=lambda: "WireGuard",
+            last_connected_at=None,
+            last_exit_ip="193.32.249.166",
+            last_exit_country="NL",
+            last_error="old resolvconf failure",
+            id=1,
+            vpn_type="wireguard",
+            enabled=True,
+            is_default=True,
+            fallback_to_direct=True,
+            last_failed_at=None,
+            last_latency_ms=None,
+            successful_connections=1,
+            failed_connections=1,
+            config_text="",
+        )
+        with patch("app.vpn.status.is_vpn_enabled", return_value=True), patch(
+            "app.vpn.status.selected_profile", return_value=profile
+        ), patch(
+            "app.vpn.status.fallback_to_direct", return_value=True
+        ), patch(
+            "app.vpn.status.gateway_status_sync",
+            return_value={
+                "connected": False,
+                "holder": None,
+                "available": True,
+                "label": "ONLINE",
+                "detail": "",
+                "endpoint_ip": None,
+            },
+        ), patch(
+            "app.vpn.status.serialize_profile", return_value={"id": 1, "name": "Amsterdam"}
+        ):
+            status = vpn_dashboard_status(SimpleNamespace())
+        self.assertFalse(status["connected"])
+        self.assertIsNone(status["exit_ip"])
+        self.assertFalse(status["busy"])
 
 
 if __name__ == "__main__":

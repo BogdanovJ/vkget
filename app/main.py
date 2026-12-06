@@ -32,7 +32,6 @@ from .retention import (
 from .queue import (
     ACTIVE_STATUSES,
     delete_from_queue,
-    download_in_progress,
     is_queue_paused,
     list_queue,
     move_queue_item,
@@ -69,7 +68,7 @@ from .vpn.settings import (
     set_selected_profile,
     set_vpn_enabled,
 )
-from .vpn.status import list_profiles, vpn_dashboard_status
+from .vpn.status import list_profiles, vpn_busy_detail, vpn_dashboard_status
 from .vpn.util import format_ago
 from .ytdlp import (
     inspect_url,
@@ -84,7 +83,7 @@ from .ytdlp import (
 )
 
 _APP_DIR = Path(__file__).resolve().parent
-_VPN_BUSY = "A download is using the VPN."
+_VPN_BUSY = "A download is using the VPN tunnel."
 
 
 async def _run_background():
@@ -715,10 +714,11 @@ def vpn_enable_form(db: Session = Depends(get_db)):
 
 @app.post("/vpn/disable")
 async def vpn_disable_form(db: Session = Depends(get_db)):
-    if download_in_progress(db):
-        set_flash(db, _VPN_BUSY)
+    busy = vpn_busy_detail()
+    if busy:
+        set_flash(db, busy)
         return RedirectResponse("/vpn", status_code=303)
-    await manager.disconnect()
+    await manager.disconnect(force=True)
     set_vpn_enabled(db, False)
     return RedirectResponse("/vpn", status_code=303)
 
@@ -734,10 +734,11 @@ def vpn_fallback_form(
 
 @app.post("/vpn/disconnect")
 async def vpn_disconnect_form(db: Session = Depends(get_db)):
-    if download_in_progress(db):
-        set_flash(db, _VPN_BUSY)
+    busy = vpn_busy_detail()
+    if busy:
+        set_flash(db, busy)
         return RedirectResponse("/vpn", status_code=303)
-    await manager.disconnect()
+    await manager.disconnect(force=True)
     return RedirectResponse("/vpn", status_code=303)
 
 
@@ -894,11 +895,12 @@ async def vpn_delete_profile(profile_id: int, db: Session = Depends(get_db)):
     row = db.get(VpnProfile, profile_id)
     if not row:
         raise HTTPException(404)
-    if row.is_default and download_in_progress(db):
-        set_flash(db, _VPN_BUSY)
-        return RedirectResponse("/vpn", status_code=303)
     if row.is_default:
-        await manager.disconnect()
+        busy = vpn_busy_detail()
+        if busy:
+            set_flash(db, busy)
+            return RedirectResponse("/vpn", status_code=303)
+        await manager.disconnect(force=True)
     delete_profile(db, row)
     return RedirectResponse("/vpn", status_code=303)
 
@@ -982,10 +984,11 @@ async def api_vpn_delete(profile_id: int, db: Session = Depends(get_db)):
     row = db.get(VpnProfile, profile_id)
     if not row:
         raise HTTPException(404)
-    if row.is_default and download_in_progress(db):
-        raise HTTPException(409, _VPN_BUSY)
     if row.is_default:
-        await manager.disconnect()
+        busy = vpn_busy_detail()
+        if busy:
+            raise HTTPException(409, busy)
+        await manager.disconnect(force=True)
     delete_profile(db, row)
     return {"ok": True}
 
@@ -1002,10 +1005,11 @@ async def api_vpn_connect(profile_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404)
     if not row.enabled:
         raise HTTPException(400, "profile is disabled")
-    if download_in_progress(db):
-        raise HTTPException(409, _VPN_BUSY)
+    busy = vpn_busy_detail()
+    if busy:
+        raise HTTPException(409, busy)
     set_selected_profile(db, row.id)
-    result = await manager.connect(row)
+    result = await manager.connect(row, holder="manual")
     if not result.ok:
         raise HTTPException(502, result.detail)
     return {"ok": True}
@@ -1013,9 +1017,10 @@ async def api_vpn_connect(profile_id: int, db: Session = Depends(get_db)):
 
 @app.post("/api/vpn/disconnect")
 async def api_vpn_disconnect(db: Session = Depends(get_db)):
-    if download_in_progress(db):
-        raise HTTPException(409, _VPN_BUSY)
-    await manager.disconnect()
+    busy = vpn_busy_detail()
+    if busy:
+        raise HTTPException(409, busy)
+    await manager.disconnect(force=True)
     return {"ok": True, "connected": False}
 
 
@@ -1027,9 +1032,10 @@ def api_vpn_enable(db: Session = Depends(get_db)):
 
 @app.post("/api/vpn/disable")
 async def api_vpn_disable(db: Session = Depends(get_db)):
-    if download_in_progress(db):
-        raise HTTPException(409, _VPN_BUSY)
-    await manager.disconnect()
+    busy = vpn_busy_detail()
+    if busy:
+        raise HTTPException(409, busy)
+    await manager.disconnect(force=True)
     set_vpn_enabled(db, False)
     return {"ok": True, "enabled": False}
 
@@ -1038,10 +1044,11 @@ async def _test_profile(profile_id: int, db: Session):
     row = db.get(VpnProfile, profile_id)
     if not row:
         raise HTTPException(404)
-    if download_in_progress(db):
-        return {"ok": False, "detail": _VPN_BUSY}
-    result = await manager.connect_and_probe(row, count_failure=False)
-    await manager.disconnect()
+    busy = vpn_busy_detail()
+    if busy:
+        return {"ok": False, "detail": busy}
+    result = await manager.connect_and_probe(row, holder="test", count_failure=False)
+    await manager.disconnect(holder="test", force=True)
     if result.ok and result.geo:
         return {
             "ok": True,
