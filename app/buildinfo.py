@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import threading
 import time
 
@@ -10,6 +9,7 @@ from .selfcheck import IMAGE_GIT_SHA, format_git_sha
 from .vpn.settings import gateway_base_url
 
 _GATEWAY_CACHE_TTL = 300.0
+_GATEWAY_FETCH_TIMEOUT = 1.5
 
 _lock = threading.Lock()
 _gateway_sha = ""
@@ -20,14 +20,24 @@ def _fetch_gateway_sha() -> str:
     base = gateway_base_url()
     if not base:
         return ""
+    paths = ("/status", "/healthz", "/")
     try:
-        with httpx.Client(timeout=0.25) as client:
-            response = client.get(f"{base}/status")
-            response.raise_for_status()
-            data = response.json()
+        with httpx.Client(timeout=_GATEWAY_FETCH_TIMEOUT) as client:
+            for path in paths:
+                try:
+                    response = client.get(f"{base}{path}")
+                    response.raise_for_status()
+                    data = response.json()
+                except Exception:
+                    continue
+                sha = format_git_sha(
+                    data.get("git_sha") or data.get("vkget_git_sha") or ""
+                )
+                if sha:
+                    return sha
     except Exception:
         return ""
-    return format_git_sha(data.get("git_sha") or data.get("vkget_git_sha") or "")
+    return ""
 
 
 def gateway_git_sha(*, force: bool = False) -> str:

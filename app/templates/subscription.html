@@ -73,11 +73,14 @@
 
 <section class="panel">
   <h2>CATALOGUE</h2>
+  {% if titles_pending %}
+  <p class="muted" id="titles-pending">Resolving titles in the background…</p>
+  {% endif %}
 
   {% for v in videos %}
-  <div class="row catalogue">
+  <div class="row catalogue" data-video-id="{{ v.id }}">
     <span>
-      <strong>{{ v.display_title() }}</strong>
+      <strong class="video-title{% if not (v.title is usable_title(v)) %} pending-title{% endif %}">{{ v.display_title() }}</strong>
       <small>
         {% if v.display_upload_date() %}{{ v.display_upload_date() }} · {% endif %}
         {% if v.duration %}{{ (v.duration // 60) }}M {{ (v.duration % 60) }}S · {% endif %}
@@ -102,4 +105,40 @@
     <p class="muted">CATALOGUE EMPTY.</p>
   {% endfor %}
 </section>
+{% if titles_pending %}
+<script>
+(function () {
+  const subId = {{ sub.id }};
+  const notice = document.getElementById("titles-pending");
+  let tries = 0;
+  async function refreshTitles() {
+    tries += 1;
+    try {
+      const response = await fetch("/api/subscriptions/" + subId + "/titles", {
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("titles fetch failed");
+      const data = await response.json();
+      for (const row of data.videos || []) {
+        const el = document.querySelector(
+          '[data-video-id="' + row.id + '"] .video-title'
+        );
+        if (!el) continue;
+        if (el.textContent !== row.title) el.textContent = row.title;
+        el.classList.toggle("pending-title", !!row.pending);
+      }
+      if (!data.pending) {
+        if (notice) notice.remove();
+        return;
+      }
+    } catch (_err) {
+      /* keep polling */
+    }
+    if (tries < 60) window.setTimeout(refreshTitles, 5000);
+    else if (notice) notice.textContent = "Still resolving titles in the background.";
+  }
+  window.setTimeout(refreshTitles, 4000);
+})();
+</script>
+{% endif %}
 {% endblock %}
