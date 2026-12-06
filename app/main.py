@@ -911,13 +911,14 @@ async def vpn_test_profile_form(profile_id: int, db: Session = Depends(get_db)):
     if result.get("ok"):
         set_flash(
             db,
-            "Connection successful\n"
+            "Test OK — tunnel probed and closed\n"
             f"External IP: {result.get('ip') or '—'}\n"
             f"Country: {result.get('country') or '—'}\n"
-            f"Latency: {result.get('latency_ms') or '—'} ms",
+            f"Latency: {result.get('latency_ms') or '—'} ms\n"
+            "LIVE TUNNEL stays down until a download (or another Test).",
         )
     else:
-        set_flash(db, f"Connection failed\n{result.get('detail') or 'test failed'}")
+        set_flash(db, f"Test failed\n{result.get('detail') or 'test failed'}")
     return RedirectResponse("/vpn", status_code=303)
 
 
