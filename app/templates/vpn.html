@@ -50,7 +50,7 @@
 <section class="panel vpn-routing">
   <h2>LIVE TUNNEL</h2>
   <p>
-    {{ "CONNECTED" if vpn.connected else "DISCONNECTED" }}
+    {{ "CONNECTED" if vpn.connected else "IDLE" }}
     {% if vpn.connected and vpn.holder_label %}
     <small>· HELD BY {{ vpn.holder_label }}</small>
     {% endif %}
@@ -58,7 +58,7 @@
   {% if vpn.connected and vpn.exit_ip %}
   <p class="muted">{{ vpn.exit_ip }}{% if vpn.exit_country %} · {{ vpn.exit_country }}{% endif %}</p>
   {% elif not vpn.connected %}
-  <p class="muted">No live exit IP — tunnel is down. Profile history is below.</p>
+  <p class="muted">Tunnel is only up during Test or an active VPN download — not while policy is merely ON.</p>
   {% endif %}
   <div class="meta">
     <span>GATEWAY {{ vpn.gateway_label }}</span>
