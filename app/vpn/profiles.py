@@ -140,9 +140,14 @@ def mark_profile_success(
     stamp = current or now()
     row.last_connected_at = stamp
     row.last_error = None
-    row.last_exit_ip = exit_ip
-    row.last_exit_country = country
-    row.last_latency_ms = latency_ms
+    # Download success clears the error but may not probe geo; keep prior exit
+    # metadata unless a probe supplied new values.
+    if exit_ip is not None:
+        row.last_exit_ip = exit_ip
+    if country is not None:
+        row.last_exit_country = country
+    if latency_ms is not None:
+        row.last_latency_ms = latency_ms
     row.successful_connections = (row.successful_connections or 0) + 1
     row.updated_at = stamp
     db.commit()

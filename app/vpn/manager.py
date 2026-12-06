@@ -32,24 +32,32 @@ def _int_setting(name: str, default: int) -> int:
 
 
 def _sanitize_profile(profile: VpnProfile) -> str:
+    # Validate/normalize before send. Gateway sanitizes again for bring-up
+    # policy (Table=off, DNS strip); this keeps save-time and connect-time
+    # rejection messages consistent in the app.
     if profile.vpn_type == "wireguard":
         return sanitize_wireguard(profile.config_text).text
     return sanitize_ovpn(profile.config_text).text
 
 
 class VPNManager:
-    async def disconnect(self) -> None:
+    async def disconnect(self, *, holder: str | None = None, force: bool = False) -> None:
         base = gateway_base_url()
         if not base:
             return
+        body: dict = {}
+        if force:
+            body["force"] = True
+        if holder:
+            body["holder"] = holder
         try:
             timeout = httpx.Timeout(5.0, connect=2.0)
             async with httpx.AsyncClient(timeout=timeout) as client:
-                await client.post(f"{base}/disconnect")
+                await client.post(f"{base}/disconnect", json=body)
         except Exception as exc:
             print(f"vkget: VPN disconnect failed: {exc}", flush=True)
 
-    async def connect(self, profile: VpnProfile) -> ConnectResult:
+    async def connect(self, profile: VpnProfile, *, holder: str = "manual") -> ConnectResult:
         try:
             cleaned = _sanitize_profile(profile)
         except (OvpnError, WireGuardError) as exc:
@@ -58,7 +66,7 @@ class VPNManager:
         if not base:
             return ConnectResult(False, "gateway URL is empty")
         print(
-            f"vkget: VPN profile selected: {profile.name} ({profile.vpn_type})",
+            f"vkget: VPN profile selected: {profile.name} ({profile.vpn_type}) holder={holder}",
             flush=True,
         )
         try:
@@ -72,6 +80,7 @@ class VPNManager:
                     json={
                         "type": profile.vpn_type,
                         "config": cleaned,
+                        "holder": holder,
                     },
                 )
         except Exception as exc:
@@ -90,10 +99,11 @@ class VPNManager:
         self,
         profile: VpnProfile,
         *,
+        holder: str = "test",
         count_failure: bool = True,
     ) -> ConnectResult:
         started = time.monotonic()
-        result = await self.connect(profile)
+        result = await self.connect(profile, holder=holder)
         if not result.ok:
             if count_failure:
                 with SessionLocal() as db:
@@ -102,7 +112,7 @@ class VPNManager:
         try:
             geo = await lookup_egress(proxy_url())
         except Exception as exc:
-            await self.disconnect()
+            await self.disconnect(holder=holder, force=True)
             detail = f"exit check failed: {exc}"
             if count_failure:
                 with SessionLocal() as db:
