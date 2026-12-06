@@ -33,6 +33,8 @@ spec:
                 name: vkget-secrets
 
           volumeMounts:
+            - name: data
+              mountPath: /data
             - name: downloads
               mountPath: /downloads
             - name: cookies
@@ -61,6 +63,10 @@ spec:
               memory: 512Mi
 
       volumes:
+        - name: data
+          hostPath:
+            path: /mnt/vkget-data
+            type: DirectoryOrCreate
         - name: downloads
           hostPath:
             path: /mnt/downloads

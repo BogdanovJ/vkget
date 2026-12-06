@@ -1,6 +1,5 @@
 import os
 from dataclasses import dataclass
-from urllib.parse import quote_plus
 
 
 def env_bool(name: str, default: bool) -> bool:
@@ -38,18 +37,14 @@ def ordered_pair(low: int, high: int) -> tuple[int, int]:
     return low, high
 
 
+DEFAULT_DATABASE_URL = "sqlite:////data/vkget.db"
+
+
 def build_database_url() -> str:
     explicit_url = os.getenv("DATABASE_URL")
-    if explicit_url:
-        return explicit_url
-
-    host = os.getenv("DB_HOST", "127.0.0.1")
-    port = os.getenv("DB_PORT", "3306")
-    name = os.getenv("DB_NAME", "vkget")
-    user = os.getenv("DB_USER", "vkget")
-    password = quote_plus(os.getenv("DB_PASSWORD", "vkget"))
-
-    return f"mysql+pymysql://{user}:{password}@{host}:{port}/{name}"
+    if explicit_url and explicit_url.strip():
+        return explicit_url.strip()
+    return DEFAULT_DATABASE_URL
 
 
 @dataclass(frozen=True)

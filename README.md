@@ -12,7 +12,7 @@ Features:
 - H.264 High@L4.0 + AAC-LC stereo MP4 for Samsung TV playback
 - one active download at a time
 - randomized discovery/retry scheduling
-- MariaDB persistence
+- SQLite persistence (`/data/vkget.db`)
 - Telegram notifications
 - subscription folder sorting
 - `/mnt/downloads` host mount exposed as `/downloads`
@@ -36,9 +36,9 @@ Retention deletes only a file path vkget stored on a completed download. The SUB
 
 ## Database
 
-Use the existing MariaDB instance with a dedicated database/user named `vkget` (`sql/bootstrap.sql`).
+Catalogue, queue, and VPN profile state live in a SQLite file. Default `DATABASE_URL` is `sqlite:////data/vkget.db`. Mount a durable volume at `/data` in Kubernetes (hostPath or PVC) so the file survives pod restarts.
 
-vkget does not purge catalogue rows. File retention only deletes recorded files and marks those rows `EXPIRED` so the same video is not downloaded again. Subscriptions, history, filtered/ignored entries, and VPN profile metadata stay in MariaDB; at this size that is intentional and fine to leave as-is.
+vkget does not purge catalogue rows. File retention only deletes recorded files and marks those rows `EXPIRED` so the same video is not downloaded again. Subscriptions, history, filtered/ignored entries, and VPN profile metadata stay in SQLite; at this size that is intentional and fine to leave as-is.
 
 ## Cookies
 
@@ -156,7 +156,7 @@ Cluster pins are explicit tag+digest lines in homeLab, e.g. `ghcr.io/bogdanovj/v
 
 **First-time / reference manifests in this repo:**
 
-1. Create the MariaDB database/user with `sql/bootstrap.sql`.
+1. Ensure `/data` (SQLite) and `/downloads` are durable mounts on the storage node.
 2. Create SOPS secrets from the examples in `k8s/` (or homeLab equivalents).
 3. Set the storage node selector.
 4. Apply via homeLab Flux (`apps/vkget`), not by expecting this repo’s `kustomization.yaml` `newTag` to drive production.

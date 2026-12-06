@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, event, inspect, select, text
+from sqlalchemy.engine.url import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 from .config import settings
 
 
@@ -12,14 +15,38 @@ def engine_kwargs(url: str) -> dict:
         "pool_pre_ping": True,
         "pool_recycle": 1800,
     }
-    if url.startswith("mysql"):
-        kwargs["connect_args"] = {"connect_timeout": 10}
+    if url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False}
     return kwargs
+
+
+def ensure_sqlite_parent(url: str) -> None:
+    """Create the directory for a file-backed SQLite URL before connect."""
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "sqlite":
+        return
+    database = parsed.database
+    if not database or database == ":memory:":
+        return
+    parent = Path(database).expanduser().resolve().parent
+    parent.mkdir(parents=True, exist_ok=True)
 
 
 engine = create_engine(settings.database_url, **engine_kwargs(settings.database_url))
 
+
+@event.listens_for(engine, "connect")
+def _sqlite_on_connect(dbapi_connection, _connection_record):
+    if engine.dialect.name != "sqlite":
+        return
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
 
 class Base(DeclarativeBase):
     pass
@@ -52,6 +79,7 @@ async def wait_for_database(
 
 
 def ensure_schema():
+    ensure_sqlite_parent(settings.database_url)
     Base.metadata.create_all(engine)
     inspector = inspect(engine)
     if "subscriptions" not in inspector.get_table_names():
