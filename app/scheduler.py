@@ -20,6 +20,7 @@ from .vpn.runtime import download_with_vpn
 from .ytdlp import (
     PLACEHOLDER_TITLES,
     adopt_existing_download,
+    channel_name_from_playlist,
     dated_filename,
     download_folder_name,
     download_video,
@@ -453,12 +454,7 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
         return
 
     entries = data.get("entries") or []
-    title = (
-        data.get("title")
-        or data.get("channel")
-        or data.get("uploader")
-        or "Subscription"
-    )
+    title = channel_name_from_playlist(data, source_url=source_url) or "Subscription"
 
     with SessionLocal() as db:
         sub = db.get(Subscription, subscription_id)
@@ -521,7 +517,7 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
             channel = (
                 entry.get("channel")
                 or entry.get("uploader")
-                or title
+                or (title if is_usable_channel(title) else "")
                 or "Unknown"
             )
 
@@ -549,10 +545,13 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
 
             if status == "QUEUED":
                 queued += 1
-                if not is_usable_video_title(video_title, external_id):
-                    inspect_indexes.append(len(new_videos))
             else:
                 ignored += 1
+
+            # Resolve human titles for queued downloads and history alike so the
+            # catalogue / later filenames are not left as URL bits.
+            if not is_usable_video_title(video_title, external_id):
+                inspect_indexes.append(len(new_videos))
 
             new_videos.append(
                 {
@@ -613,6 +612,24 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
         if meta.get("upload_date"):
             row["upload_date"] = meta["upload_date"]
 
+    if not is_usable_channel(title):
+        for row in new_videos:
+            if is_usable_channel(row.get("channel")):
+                title = str(row["channel"]).strip()
+                break
+        if not is_usable_channel(title) and new_videos:
+            seed = new_videos[0]
+            meta = await resolve_video_metadata(
+                seed["webpage_url"],
+                title=seed.get("title") or "",
+                channel=seed.get("channel") or "",
+                upload_date=seed.get("upload_date"),
+                external_id=seed["external_id"],
+            )
+            if is_usable_channel(meta.get("channel")):
+                title = meta["channel"].strip()
+                seed["channel"] = title[:500]
+
     seen = await resolve_newest_seen(head, new_videos, inspected_ids)
     result = with_newest_stamp(result, seen.get("published") if seen else None)
 
@@ -620,6 +637,8 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
         sub = db.get(Subscription, subscription_id)
         if not sub:
             return
+        if not sub.has_custom_title() and is_usable_channel(title):
+            sub.title = title[:500]
         rank = next_queue_rank(db)
         queued_rows = queued_newest_first(
             [row for row in new_videos if row.get("status") == "QUEUED"]

@@ -72,7 +72,32 @@ class UsableTitleTests(unittest.TestCase):
         self.assertFalse(is_usable_channel("Unknown"))
         self.assertFalse(is_usable_channel("NA"))
         self.assertFalse(is_usable_channel(""))
+        self.assertFalse(is_usable_channel("@club228141077"))
+        self.assertFalse(is_usable_channel("club228141077"))
+        self.assertFalse(is_usable_channel("-228141077_-2"))
         self.assertTrue(is_usable_channel("Algebra channel"))
+
+    def test_channel_name_from_playlist_skips_url_bits(self):
+        from app.ytdlp import channel_name_from_playlist
+
+        self.assertEqual(
+            channel_name_from_playlist(
+                {
+                    "title": "@club228141077",
+                    "channel": "Real Channel",
+                    "uploader": "@club228141077",
+                },
+                source_url="https://vkvideo.ru/@club228141077",
+            ),
+            "Real Channel",
+        )
+        self.assertEqual(
+            channel_name_from_playlist(
+                {"title": "@club1", "channel": "@club1"},
+                source_url="https://vkvideo.ru/@club1",
+            ),
+            "",
+        )
 
     def test_title_from_entry_prefers_usable_fields(self):
         ext = "-123_456"
@@ -283,11 +308,64 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
 
+    async def test_scan_resolves_club_handle_to_channel_name(self):
+        with self.Session() as db:
+            sub = Subscription(
+                source_url="https://vkvideo.ru/@club228141077",
+                title="@club228141077",
+                initial_last_n=1,
+                min_duration_seconds=0,
+                extra_stop_words="",
+                watch_future=True,
+                enabled=True,
+                next_scan_at=datetime.now(),
+            )
+            db.add(sub)
+            db.commit()
+            sub_id = sub.id
+
+        playlist = {
+            "title": "@club228141077",
+            "channel": "@club228141077",
+            "entries": [
+                {
+                    "id": "-228141077_1",
+                    "url": "https://vk.com/video-228141077_1",
+                    "title": "NA",
+                },
+            ],
+        }
+
+        async def fake_resolve(url, *, title="", channel="", upload_date=None, external_id=""):
+            return {
+                "title": "Episode 12",
+                "channel": "Science Club",
+                "upload_date": "20240501",
+            }
+
+        with patch("app.scheduler.SessionLocal", self.Session), patch(
+            "app.scheduler.inspect_playlist_flat",
+            AsyncMock(return_value=playlist),
+        ), patch(
+            "app.scheduler.resolve_video_metadata",
+            side_effect=fake_resolve,
+        ):
+            from app.scheduler import scan_subscription
+
+            await scan_subscription(sub_id, initial=True)
+
+        with self.Session() as db:
+            sub = db.get(Subscription, sub_id)
+            video = db.scalar(select(Video))
+            self.assertEqual(sub.title, "Science Club")
+            self.assertEqual(video.title, "Episode 12")
+            self.assertEqual(video.channel, "Science Club")
+
     def tearDown(self):
         self.engine.dispose()
         os.unlink(self.path)
 
-    async def test_scan_inspects_only_queued_placeholder_titles(self):
+    async def test_scan_resolves_queued_and_history_placeholder_titles(self):
         with self.Session() as db:
             sub = Subscription(
                 source_url="https://vk.com/playlist/-1_2",
@@ -322,10 +400,16 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_resolve(url, *, title="", channel="", upload_date=None, external_id=""):
             inspected.append(url)
+            if url.endswith("video-1_1"):
+                return {
+                    "title": "Real queued lecture",
+                    "channel": "Algebra channel",
+                    "upload_date": "20240115",
+                }
             return {
-                "title": "Real queued lecture",
+                "title": "Older history talk",
                 "channel": "Algebra channel",
-                "upload_date": "20240115",
+                "upload_date": "20240101",
             }
 
         with patch("app.scheduler.SessionLocal", self.Session), patch(
@@ -339,7 +423,10 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
 
             await scan_subscription(sub_id, initial=True)
 
-        self.assertEqual(inspected, ["https://vk.com/video-1_1"])
+        self.assertEqual(
+            inspected,
+            ["https://vk.com/video-1_1", "https://vk.com/video-1_2"],
+        )
         with self.Session() as db:
             videos = {
                 v.external_id: v
@@ -351,7 +438,8 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(videos["-1_1"].upload_date, "20240115")
             self.assertEqual(videos["-1_1"].display_title(), "Real queued lecture")
             self.assertEqual(videos["-1_2"].status, "IGNORED_INITIAL_HISTORY")
-            self.assertEqual(videos["-1_2"].title, "-1_2")
+            self.assertEqual(videos["-1_2"].title, "Older history talk")
+            self.assertEqual(videos["-1_2"].display_title(), "Older history talk")
             sub = db.get(Subscription, sub_id)
             self.assertEqual(sub.newest_video_id, "-1_1")
             self.assertEqual(sub.newest_video_title, "Real queued lecture")

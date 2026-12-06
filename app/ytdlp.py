@@ -37,11 +37,12 @@ _UNUSABLE_VIDEO_TITLES = frozenset(
         "вконтакте",
     }
 )
-_VK_ID_RE = re.compile(r"^-?\d+_\d+$")
+_VK_ID_RE = re.compile(r"^-?\d+_-?\d+$")
 _VK_SLUG_RE = re.compile(
-    r"^(?:video|clip|playlist)[-/]-?\d+(?:_\d+)?$",
+    r"^(?:video|clip|playlist)[-/]-?\d+(?:_-?\d+)?$",
     re.I,
 )
+_NUMERIC_AT_NAME_RE = re.compile(r"^@?(?:club|public|event|id)\d+$", re.I)
 
 _VK_COM_HOSTS = {
     "vk.com",
@@ -340,7 +341,34 @@ def is_usable_channel(name: str | None) -> bool:
         return False
     if _VK_ID_RE.fullmatch(text) or _VK_SLUG_RE.fullmatch(text):
         return False
+    # @club123 / @id456 are URL handles, not display names.
+    if _NUMERIC_AT_NAME_RE.fullmatch(text):
+        return False
     return True
+
+
+def channel_name_from_playlist(data: dict | None, *, source_url: str = "") -> str:
+    """Best human channel/playlist name from a flat-playlist dump."""
+    if not isinstance(data, dict):
+        return ""
+    url_label = label_from_url(source_url) if source_url else ""
+    for key in (
+        "channel",
+        "uploader",
+        "playlist_uploader",
+        "playlist_channel",
+        "title",
+    ):
+        value = data.get(key)
+        if not isinstance(value, str):
+            continue
+        text = value.strip()
+        if not is_usable_channel(text):
+            continue
+        if url_label and text == url_label:
+            continue
+        return text
+    return ""
 
 
 def is_usable_folder(name: str | None) -> bool:
