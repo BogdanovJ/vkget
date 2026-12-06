@@ -164,6 +164,27 @@ h2{
 .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .actions form{display:inline-flex;width:auto;margin:0}
 
+.queue-actions{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:6px;
+  min-width:7.5rem;
+}
+.queue-actions .status{
+  max-width:none;
+  text-align:center;
+}
+.queue-actions form{
+  display:block;
+  width:100%;
+  margin:0;
+}
+.queue-actions button{
+  width:100%;
+  justify-content:center;
+}
+
 .notice{
   border:2px solid var(--accent);
   padding:14px;

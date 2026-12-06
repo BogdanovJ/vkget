@@ -316,7 +316,9 @@ class QueueTitleDisplayTests(unittest.TestCase):
         html = templates.env.get_template("queue.html").render(
             videos=[
                 FakeQueuedVideo("Lecture 4 — Linear maps", "-211437014_7"),
-            ]
+            ],
+            queue_paused=False,
+            download_busy=False,
         )
         self.assertIn("Lecture 4 — Linear maps", html)
         self.assertIn("Algebra", html)
@@ -324,11 +326,34 @@ class QueueTitleDisplayTests(unittest.TestCase):
 
     def test_queue_hides_url_bit_title(self):
         html = templates.env.get_template("queue.html").render(
-            videos=[FakeQueuedVideo("-211437014_7", "-211437014_7")]
+            videos=[FakeQueuedVideo("-211437014_7", "-211437014_7")],
+            queue_paused=False,
+            download_busy=False,
         )
         self.assertIn("Algebra", html)
         self.assertNotIn("-211437014_7", html)
         self.assertNotIn("Untitled", html)
+
+    def test_queue_actions_stack_vertically_with_now_or_next(self):
+        first = FakeQueuedVideo("First talk", "-1_1")
+        first.id = 1
+        second = FakeQueuedVideo("Second talk", "-1_2")
+        second.id = 2
+        idle = templates.env.get_template("queue.html").render(
+            videos=[first, second],
+            queue_paused=False,
+            download_busy=False,
+        )
+        busy = templates.env.get_template("queue.html").render(
+            videos=[first, second],
+            queue_paused=False,
+            download_busy=True,
+        )
+        self.assertIn('class="actions queue-actions"', idle)
+        self.assertIn(">NOW</button>", idle)
+        self.assertNotIn("RETRY NOW", idle)
+        self.assertIn(">NEXT</button>", busy)
+        self.assertNotIn(">NOW</button>", busy)
 
 
 if __name__ == "__main__":

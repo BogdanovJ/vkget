@@ -41,9 +41,12 @@
       <small class="error">{{ v.last_error[-180:] }}</small>
       {% endif %}
     </span>
-    <span class="actions">
+    <span class="actions queue-actions">
       <em class="status">{{ v.status|status }}</em>
       {% if v.status != "DOWNLOADING" %}
+        <form method="post" action="/queue/videos/{{ v.id }}/retry">
+          <button class="small" type="submit">{{ "NEXT" if download_busy else "NOW" }}</button>
+        </form>
         {% if not loop.first %}
         <form method="post" action="/queue/videos/{{ v.id }}/up">
           <button class="small" type="submit">UP</button>
@@ -54,9 +57,6 @@
           <button class="small" type="submit">DOWN</button>
         </form>
         {% endif %}
-        <form method="post" action="/queue/videos/{{ v.id }}/retry">
-          <button class="small" type="submit">RETRY NOW</button>
-        </form>
         {% if v.status == "PAUSED" %}
         <form method="post" action="/queue/videos/{{ v.id }}/resume">
           <button class="small" type="submit">RESUME</button>

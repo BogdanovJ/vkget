@@ -126,6 +126,15 @@ def retry_now(db, video: Video) -> bool:
     return True
 
 
+def promote_for_download(db, video: Video) -> str | None:
+    """Move a row to the front. Returns 'now' when idle, 'next' when busy."""
+    if not retry_now(db, video):
+        return None
+    if download_in_progress(db) or is_queue_paused(db):
+        return "next"
+    return "now"
+
+
 def pause_item(db, video: Video) -> bool:
     if not video or video.status in {"DOWNLOADING", "PAUSED"}:
         return False

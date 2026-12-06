@@ -32,12 +32,14 @@ from .retention import (
 from .queue import (
     ACTIVE_STATUSES,
     delete_from_queue,
+    download_in_progress,
     is_queue_paused,
     list_queue,
     move_queue_item,
     next_queue_rank,
     pause_item,
     pop_queue_flash,
+    promote_for_download,
     queue_order,
     resume_item,
     retry_now,
@@ -48,6 +50,7 @@ from .selfcheck import load_selfcheck, run_selfcheck, selfcheck_summary
 from .scheduler import (
     prepare_download_share,
     recover_interrupted_downloads,
+    run_one_download,
     scan_subscription,
     scheduler_loop,
     get_global_cooldown,
@@ -575,6 +578,7 @@ def queue(request: Request, db: Session = Depends(get_db)):
         context={
             "videos": videos,
             "queue_paused": is_queue_paused(db),
+            "download_busy": download_in_progress(db),
             "flash": pop_queue_flash(db),
         },
     )
@@ -619,12 +623,19 @@ def queue_move_down(video_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/queue/videos/{video_id}/retry")
-def queue_retry_now(video_id: int, db: Session = Depends(get_db)):
+async def queue_retry_now(video_id: int, db: Session = Depends(get_db)):
     video = db.get(Video, video_id)
     if not video:
         raise HTTPException(404)
-    if not retry_now(db, video):
+    outcome = promote_for_download(db, video)
+    if outcome is None:
         set_queue_flash(db, _queue_refusal(video, downloading="Already downloading"))
+    elif outcome == "now":
+        title = video.display_title()
+        set_queue_flash(db, f"Starting: {title}")
+        asyncio.create_task(run_one_download())
+    else:
+        set_queue_flash(db, f"Next: {video.display_title()}")
     return RedirectResponse("/queue", status_code=303)
 
 
