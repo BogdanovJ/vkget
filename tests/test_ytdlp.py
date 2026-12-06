@@ -504,6 +504,20 @@ class DownloadPathTests(unittest.TestCase):
             download_folder_name(subscription_title="Subscription", channel="Unknown"),
             "_single",
         )
+        self.assertEqual(
+            download_folder_name(
+                subscription_title="@club228141077",
+                channel="Science Club",
+            ),
+            "Science Club",
+        )
+        self.assertEqual(
+            download_folder_name(
+                subscription_title="@club228141077",
+                channel="@club228141077",
+            ),
+            "_single",
+        )
         self.assertEqual(format_upload_date("NA"), "")
         self.assertEqual(format_upload_date("2024-01-15"), "2024-01-15")
         path = build_download_output(
@@ -836,6 +850,33 @@ class ExistingFileTests(unittest.TestCase):
             self.assertEqual(adopted, str(proper))
             self.assertEqual(proper.read_bytes(), b"kept")
             self.assertFalse(bare.exists())
+
+    def test_moves_named_file_out_of_url_bit_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            leftover = (
+                root
+                / "@club228141077"
+                / "Episode [-228141077_1]-2024-05-01.mp4"
+            )
+            leftover.parent.mkdir()
+            leftover.write_bytes(b"episode")
+
+            adopted = adopt_existing_download(
+                tmp,
+                video_id="-228141077_1",
+                title="Episode",
+                upload_date="20240501",
+                folder="Science Club",
+            )
+
+            expected = (
+                root / "Science Club" / "Episode [-228141077_1]-2024-05-01.mp4"
+            )
+            self.assertEqual(adopted, str(expected))
+            self.assertTrue(expected.is_file())
+            self.assertEqual(expected.read_bytes(), b"episode")
+            self.assertFalse(leftover.exists())
 
     def test_renames_bare_id_file_without_overwriting(self):
         with tempfile.TemporaryDirectory() as tmp:

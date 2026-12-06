@@ -376,7 +376,12 @@ def is_usable_folder(name: str | None) -> bool:
     text = (name or "").strip()
     if not text or text in {".", ".."}:
         return False
-    return not _is_reserved_name(text)
+    if _is_reserved_name(text):
+        return False
+    # @club123 / @id456 are URL handles, not subscription folder names.
+    if _NUMERIC_AT_NAME_RE.fullmatch(text):
+        return False
+    return True
 
 
 def download_folder_name(*, subscription_title: str = "", channel: str = "") -> str:
@@ -805,6 +810,7 @@ def adopt_existing_download(
 ) -> str | None:
     """Use a file already on disk. Rename a bare id file; never overwrite a real one."""
     named, bare = find_existing_video_files(root, video_id)
+    preferred = _folder_directory(root, folder)
     if named:
         if (
             bare
@@ -812,6 +818,25 @@ def adopt_existing_download(
             and is_bare_id_file(bare, video_id)
         ):
             _unlink_file(bare)
+        # Heal leftovers from older builds: Subscription / @club… / _single.
+        try:
+            parent_name = named.parent.name
+            needs_move = (
+                named.parent.resolve() != preferred.resolve()
+                and not is_usable_folder(parent_name)
+            )
+        except OSError:
+            needs_move = False
+        if needs_move:
+            placed = place_downloaded_file(
+                str(named),
+                title=title,
+                video_id=video_id,
+                upload_date=upload_date,
+                directory=preferred,
+            )
+            if placed and Path(placed).is_file():
+                return placed
         return str(named)
     if not bare or not is_bare_id_file(bare, video_id):
         return None
@@ -820,7 +845,7 @@ def adopt_existing_download(
         title=title,
         video_id=video_id,
         upload_date=upload_date,
-        directory=_folder_directory(root, folder),
+        directory=preferred,
     )
     if placed and Path(placed).is_file() and not is_bare_id_file(Path(placed), video_id):
         return placed
