@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>{% block title %}VKGET{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -23,8 +24,9 @@
     {% block content %}{% endblock %}
   </main>
 
-  <footer>
-    ≤720P / ONE DOWNLOAD AT A TIME
+  {% set footer = get_footer() if get_footer is defined else {"app_sha": "dev", "gateway_sha": "—"} %}
+  <footer class="build-footer">
+    vkget {{ footer.app_sha }} · vpn-gateway {{ footer.gateway_sha }}
   </footer>
 </body>
 </html>

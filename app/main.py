@@ -46,6 +46,7 @@ from .queue import (
     set_queue_flash,
     set_queue_paused,
 )
+from .buildinfo import footer_context
 from .selfcheck import load_selfcheck, run_selfcheck, selfcheck_summary
 from .scheduler import (
     prepare_download_share,
@@ -150,6 +151,7 @@ def format_when(value: datetime | None, current: datetime | None = None) -> str:
 templates.env.filters["stamp"] = format_stamp
 templates.env.filters["when"] = format_when
 templates.env.filters["vkvideo"] = to_vkvideo
+templates.env.globals["get_footer"] = footer_context
 templates.env.filters["ago"] = format_ago
 templates.env.filters["status"] = status_label
 templates.env.filters["channel"] = shown_channel

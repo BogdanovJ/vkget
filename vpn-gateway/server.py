@@ -22,6 +22,7 @@ CONNECT_TIMEOUT = int(os.getenv("VPN_CONNECT_TIMEOUT", "15"))
 OPENVPN_BIN = os.getenv("OPENVPN_BIN", "openvpn")
 WG_QUICK_BIN = os.getenv("WG_QUICK_BIN", "wg-quick")
 DEBUG = os.getenv("VPN_GATEWAY_DEBUG", "").strip().lower() in {"1", "true", "yes"}
+GIT_SHA = (os.getenv("VKGET_GIT_SHA") or "").strip()
 # Keep cluster CIDRs on the pod network after replacing the default route via wg0.
 PRESERVE_CIDRS = [
     part.strip()
@@ -616,6 +617,7 @@ class Handler(BaseHTTPRequestHandler):
                     "protocol": _state["type"] if connected else None,
                     "endpoint_ip": _state["endpoint_ip"] if connected else None,
                     "detail": _state["detail"] if connected else "disconnected",
+                    "git_sha": GIT_SHA,
                 }
             self._send(200, payload)
             return
