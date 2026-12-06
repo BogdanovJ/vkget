@@ -301,13 +301,22 @@ a.buttonlike.small{
 
 .check input{width:auto}
 
-footer{
+footer,
+footer.build-footer{
   text-align:center;
   border-top:1px solid rgba(232,230,217,.35);
   padding:18px;
   font-size:10px;
   opacity:.5;
-  letter-spacing:2px;
+  letter-spacing:1.5px;
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:8px 18px;
+}
+
+footer.build-footer span{
+  white-space:nowrap;
 }
 
 .vpn-status{

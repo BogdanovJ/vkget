@@ -1,10 +1,22 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from app.main import templates
 from app.models import Video
 from app.ytdlp import to_vkvideo
+
+
+def setUpModule():
+    # Footer probes the VPN gateway; keep display tests offline.
+    global _footer_patch
+    _footer_patch = patch("app.buildinfo.gateway_git_sha", return_value="")
+    _footer_patch.start()
+
+
+def tearDownModule():
+    _footer_patch.stop()
 
 
 STORED = "https://vk.com/playlist/-211437014_7"

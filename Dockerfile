@@ -2,8 +2,10 @@ FROM python:3.15-slim
 
 ARG YTDLP_VERSION=2026.12.06
 ARG VKGET_GIT_SHA=unknown
+ARG VKGET_BUILT_AT=
 ENV YTDLP_VERSION=${YTDLP_VERSION}
 ENV VKGET_GIT_SHA=${VKGET_GIT_SHA}
+ENV VKGET_BUILT_AT=${VKGET_BUILT_AT}
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg curl ca-certificates \
