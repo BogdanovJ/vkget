@@ -1,4 +1,4 @@
-FROM alpine:3.24
+FROM alpine:3.25
 
 # microsocks is not packaged for Alpine aarch64 (only edge/testing x86_64),
 # so build the small upstream binary instead of depending on apk.
