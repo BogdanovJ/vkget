@@ -5,7 +5,6 @@
     <div class="eyebrow">MEDIA SUBSCRIPTION ENGINE</div>
     <h1>STATUS BOARD</h1>
   </div>
-  <span class="badge">MAX {{ max_height }}P</span>
 </section>
 
 <div class="stats">
@@ -35,7 +34,7 @@
 {% if system %}
 <section class="panel">
   <h2>SYSTEM</h2>
-  <div class="vpn-status">
+  <div class="vpn-status{% if system.components|length > 4 %} wide{% endif %}">
     <div>
       <em>STATUS</em>
       <b>{{ system.status }}</b>
@@ -90,18 +89,48 @@
   </section>
 
   <section class="panel">
-    <h2>RECENT</h2>
+    <h2>RECENT DOWNLOADS</h2>
+    {% if recent_filters %}
+    <form method="get" action="/" class="recent-filters">
+      <label>
+        SUB
+        <select name="recent_sub" onchange="this.form.submit()">
+          <option value="">ALL</option>
+          {% for s in recent_filters.subscriptions %}
+          <option value="{{ s.id }}"{% if recent_filters.subscription_id == s.id %} selected{% endif %}>{{ s.display_title() }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        RANGE
+        <select name="recent_range" onchange="this.form.submit()">
+          {% for value, label in recent_filters.ranges %}
+          <option value="{{ value }}"{% if recent_filters.range == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        ORDER
+        <select name="recent_order" onchange="this.form.submit()">
+          {% for value, label in recent_filters.orders %}
+          <option value="{{ value }}"{% if recent_filters.order == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </form>
+    {% endif %}
     {% for v in recent %}
       <div class="row">
         <span>
           <strong>{{ v.display_title() }}</strong>
           {% set channel = v.channel|channel %}
           {% if channel %}<small>{{ channel }}</small>{% endif %}
+          {% if v.completed_at %}<small>{{ v.completed_at|stamp }}</small>{% endif %}
         </span>
         <em class="status">{{ v.status|status }}</em>
       </div>
     {% else %}
-      <p class="muted">NOTHING DISCOVERED YET.</p>
+      <p class="muted">NOTHING DOWNLOADED YET.</p>
     {% endfor %}
   </section>
 </div>

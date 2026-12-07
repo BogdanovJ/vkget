@@ -81,6 +81,12 @@ class Subscription(Base):
     newest_video_title: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     newest_video_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Comma-separated weekdays (Mon=0 … Sun=6). Blank / all days = everyday.
+    scan_days: Mapped[str] = mapped_column(
+        String(32),
+        default="0,1,2,3,4,5,6",
+        server_default="0,1,2,3,4,5,6",
+    )
 
     videos: Mapped[list["Video"]] = relationship(
         back_populates="subscription",

@@ -41,12 +41,49 @@ class FakeSub:
     extra_stop_words = ""
     watch_future = True
     retention_days = None
+    scan_days = "0,1,2,3,4,5,6"
 
     def display_title(self) -> str:
         return "Playlist"
 
     def newest_video_line(self) -> str:
         return ""
+
+
+def _recent_filters(**overrides):
+    payload = {
+        "range": "cap",
+        "order": "desc",
+        "subscription_id": None,
+        "subscriptions": [],
+        "ranges": [
+            ("cap", "LAST 12"),
+            ("all", "ALL"),
+            ("today", "TODAY"),
+            ("month", "THIS MONTH"),
+        ],
+        "orders": [("desc", "NEWEST"), ("asc", "OLDEST")],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _home_context(**overrides):
+    payload = {
+        "counts": {
+            "subscriptions": 0,
+            "queued": 0,
+            "downloading": 0,
+            "completed": 0,
+        },
+        "recent": [],
+        "recent_filters": _recent_filters(),
+        "subs": [],
+        "next_scan": {"when": "NONE", "title": None},
+        "next_download": {"when": "NONE", "title": None},
+    }
+    payload.update(overrides)
+    return payload
 
 
 class VkvideoFilterTests(unittest.TestCase):
@@ -61,22 +98,18 @@ class VkvideoFilterTests(unittest.TestCase):
 
     def test_home_row_shows_vkvideo_text_without_nested_link(self):
         html = templates.env.get_template("index.html").render(
-            counts={
+            **_home_context(counts={
                 "subscriptions": 1,
                 "queued": 0,
                 "downloading": 0,
                 "completed": 0,
-            },
-            recent=[],
-            subs=[FakeSub()],
-            next_scan={"when": "NONE", "title": None},
-            next_download={"when": "NONE", "title": None},
-            max_height=720,
+            }, subs=[FakeSub()])
         )
         self.assertIn(f'href="/subscriptions/{FakeSub.id}"', html)
         self.assertIn(DISPLAY, html)
         self.assertNotIn(STORED, html)
         self.assertNotIn(f'href="{DISPLAY}"', html)
+        self.assertNotIn("MAX 720", html)
 
     def test_subscriptions_list_shows_vkvideo_text_without_nested_link(self):
         html = templates.env.get_template("subscriptions.html").render(
@@ -87,12 +120,23 @@ class VkvideoFilterTests(unittest.TestCase):
         self.assertNotIn(STORED, html)
         self.assertNotIn(f'href="{DISPLAY}"', html)
 
+    def _subscription_context(self, **overrides):
+        from app.scan_days import WEEKDAY_LABELS, scan_days_selected
+
+        payload = {
+            "sub": FakeSub(),
+            "videos": [],
+            "paging": _empty_paging(),
+            "titles_pending": False,
+            "weekday_labels": WEEKDAY_LABELS,
+            "scan_days": scan_days_selected(FakeSub.scan_days),
+        }
+        payload.update(overrides)
+        return payload
+
     def test_subscription_detail_links_to_vkvideo(self):
         html = templates.env.get_template("subscription.html").render(
-            sub=FakeSub(),
-            videos=[],
-            paging=_empty_paging(),
-            titles_pending=False,
+            **self._subscription_context()
         )
         self.assertIn(DISPLAY, html)
         self.assertNotIn(STORED, html)
@@ -106,11 +150,7 @@ class VkvideoFilterTests(unittest.TestCase):
 
     def test_subscription_detail_explains_duplicate_channel(self):
         html = templates.env.get_template("subscription.html").render(
-            sub=FakeSub(),
-            videos=[],
-            already=True,
-            paging=_empty_paging(),
-            titles_pending=False,
+            **self._subscription_context(already=True)
         )
         self.assertIn("ALREADY SUBSCRIBED", html)
         self.assertIn("ONE ROW ON THE BOARD", html)
@@ -126,10 +166,10 @@ class VkvideoFilterTests(unittest.TestCase):
             duration=6413,
         )
         html = templates.env.get_template("subscription.html").render(
-            sub=FakeSub(),
-            videos=[video],
-            paging=catalogue_page(1, 1, 50),
-            titles_pending=False,
+            **self._subscription_context(
+                videos=[video],
+                paging=catalogue_page(1, 1, 50),
+            )
         )
         self.assertIn("2026-09-19", html)
         self.assertIn("КСТАТИ #113", html)
@@ -138,24 +178,19 @@ class VkvideoFilterTests(unittest.TestCase):
         sub = FakeSub()
         sub.newest_video_line = lambda: "19 Sep 2026, 09:00 · КСТАТИ #113"
         home = templates.env.get_template("index.html").render(
-            counts={
-                "subscriptions": 1,
-                "queued": 0,
-                "downloading": 0,
-                "completed": 0,
-            },
-            recent=[],
-            subs=[sub],
-            next_scan={"when": "NONE", "title": None},
-            next_download={"when": "NONE", "title": None},
-            max_height=720,
+            **_home_context(
+                counts={
+                    "subscriptions": 1,
+                    "queued": 0,
+                    "downloading": 0,
+                    "completed": 0,
+                },
+                subs=[sub],
+            )
         )
         listing = templates.env.get_template("subscriptions.html").render(subs=[sub])
         detail = templates.env.get_template("subscription.html").render(
-            sub=sub,
-            videos=[],
-            paging=_empty_paging(),
-            titles_pending=False,
+            **self._subscription_context(sub=sub)
         )
         self.assertIn("NEWEST VIDEO: 19 Sep 2026, 09:00 · КСТАТИ #113", home)
         self.assertIn("NEWEST VIDEO: 19 Sep 2026, 09:00 · КСТАТИ #113", listing)
@@ -166,17 +201,15 @@ class VkvideoFilterTests(unittest.TestCase):
         sub.newest_video_line = lambda: "19 Sep 2026, 09:00 · КСТАТИ #113"
         sub.last_scan_result = "NO NEW VIDEOS · 114 already known · NEWEST 19 Sep 2026"
         home = templates.env.get_template("index.html").render(
-            counts={
-                "subscriptions": 1,
-                "queued": 0,
-                "downloading": 0,
-                "completed": 0,
-            },
-            recent=[],
-            subs=[sub],
-            next_scan={"when": "NONE", "title": None},
-            next_download={"when": "NONE", "title": None},
-            max_height=720,
+            **_home_context(
+                counts={
+                    "subscriptions": 1,
+                    "queued": 0,
+                    "downloading": 0,
+                    "completed": 0,
+                },
+                subs=[sub],
+            )
         )
         listing = templates.env.get_template("subscriptions.html").render(subs=[sub])
         self.assertIn("NO NEW VIDEOS · 114 already known", home)
@@ -190,25 +223,17 @@ class VkvideoFilterTests(unittest.TestCase):
             external_id="-220754053_456246683",
             webpage_url="https://vk.com/video-220754053_456246683",
             channel="Subscription",
-            status="IGNORED_INITIAL_HISTORY",
+            status="COMPLETED",
         )
         html = templates.env.get_template("index.html").render(
-            counts={
-                "subscriptions": 0,
-                "queued": 0,
-                "downloading": 0,
-                "completed": 0,
-            },
-            recent=[video],
-            subs=[],
-            next_scan={"when": "NONE", "title": None},
-            next_download={"when": "NONE", "title": None},
-            max_height=720,
+            **_home_context(recent=[video])
         )
         self.assertIn("Video -220754053_456246683", html)
-        self.assertIn(">HISTORY<", html)
+        self.assertIn(">DONE<", html)
         self.assertNotIn("IGNORED_INITIAL_HISTORY", html)
         self.assertNotIn(">Subscription<", html)
+        self.assertIn("RECENT DOWNLOADS", html)
+        self.assertIn('name="recent_range"', html)
 
 
 class FakeQueuedVideo:
@@ -257,18 +282,7 @@ def _idle_vpn(*, enabled: bool = True, connected: bool = False) -> dict:
 class VpnIdleCopyTests(unittest.TestCase):
     def test_home_shows_standing_by_when_policy_on_and_idle(self):
         html = templates.env.get_template("index.html").render(
-            counts={
-                "subscriptions": 0,
-                "queued": 0,
-                "downloading": 0,
-                "completed": 0,
-            },
-            recent=[],
-            subs=[],
-            next_scan={"when": "NONE", "title": None},
-            next_download={"when": "NONE", "title": None},
-            max_height=720,
-            vpn=_idle_vpn(enabled=True, connected=False),
+            **_home_context(vpn=_idle_vpn(enabled=True, connected=False))
         )
         self.assertIn("TUNNEL STANDING BY", html)
         self.assertNotIn("DISCONNECTED", html)
@@ -276,18 +290,7 @@ class VpnIdleCopyTests(unittest.TestCase):
 
     def test_home_shows_idle_when_policy_off(self):
         html = templates.env.get_template("index.html").render(
-            counts={
-                "subscriptions": 0,
-                "queued": 0,
-                "downloading": 0,
-                "completed": 0,
-            },
-            recent=[],
-            subs=[],
-            next_scan={"when": "NONE", "title": None},
-            next_download={"when": "NONE", "title": None},
-            max_height=720,
-            vpn=_idle_vpn(enabled=False, connected=False),
+            **_home_context(vpn=_idle_vpn(enabled=False, connected=False))
         )
         self.assertIn("TUNNEL IDLE", html)
         self.assertNotIn("DISCONNECTED", html)

@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
+from typing import Annotated
+
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -53,6 +55,18 @@ from .queue import (
     set_queue_paused,
 )
 from .buildinfo import footer_context
+from .recent import (
+    list_recent_downloads,
+    parse_recent_order,
+    parse_recent_range,
+    parse_recent_sub,
+    recent_filter_context,
+)
+from .scan_days import (
+    WEEKDAY_LABELS,
+    serialize_scan_days,
+    scan_days_selected,
+)
 from .selfcheck import load_selfcheck, run_selfcheck, selfcheck_summary
 from .scheduler import (
     prepare_download_share,
@@ -60,6 +74,7 @@ from .scheduler import (
     resolve_placeholder_titles_for_ids,
     run_one_download,
     scan_subscription,
+    schedule_next_scan,
     scheduler_loop,
     get_global_cooldown,
     now
@@ -176,7 +191,13 @@ def _init_database():
     recover_interrupted_downloads()
 
 @app.get("/", response_class=HTMLResponse)
-def dashboard(request: Request, db: Session = Depends(get_db)):
+def dashboard(
+    request: Request,
+    recent_range: str | None = None,
+    recent_order: str | None = None,
+    recent_sub: str | None = None,
+    db: Session = Depends(get_db),
+):
     counts = {
         "subscriptions": db.scalar(select(func.count()).select_from(Subscription)) or 0,
         "queued": db.scalar(
@@ -192,15 +213,27 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         ) or 0,
     }
 
-    recent = db.scalars(
-        select(Video).order_by(Video.created_at.desc()).limit(12)
+    current = now()
+    range_key = parse_recent_range(recent_range)
+    order_key = parse_recent_order(recent_order)
+    sub_filter = parse_recent_sub(recent_sub)
+    filter_subs = db.scalars(
+        select(Subscription).order_by(Subscription.title.asc(), Subscription.id.asc())
     ).all()
+    if sub_filter is not None and not any(row.id == sub_filter for row in filter_subs):
+        sub_filter = None
+    recent = list_recent_downloads(
+        db,
+        current=current,
+        range_key=range_key,
+        order=order_key,
+        subscription_id=sub_filter,
+    )
 
     subs = db.scalars(
         select(Subscription).order_by(Subscription.created_at.desc()).limit(8)
     ).all()
 
-    current = now()
     cooldown = get_global_cooldown(db)
     if cooldown and cooldown <= current:
         cooldown = None
@@ -243,6 +276,12 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         context={
             "counts": counts,
             "recent": recent,
+            "recent_filters": recent_filter_context(
+                range_key=range_key,
+                order=order_key,
+                subscription_id=sub_filter,
+                subscriptions=filter_subs,
+            ),
             "subs": subs,
             "next_scan": {
                 "when": (
@@ -256,7 +295,6 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
                 "id": next_scan_sub.id if next_scan_sub else None,
             },
             "next_download": next_download,
-            "max_height": settings.max_height,
             "vpn": vpn_dashboard_status(db, current),
             "system": selfcheck_summary(load_selfcheck(db, live=False)),
         },
@@ -478,6 +516,8 @@ async def subscription_detail(
             "already": already == "1",
             "titles_pending": titles_pending,
             "paging": paging,
+            "weekday_labels": WEEKDAY_LABELS,
+            "scan_days": scan_days_selected(sub.scan_days),
             "retention_label": describe_retention(
                 sub.retention_days,
                 get_common_retention_days(db),
@@ -540,6 +580,7 @@ def update_subscription_profile(
     min_duration_minutes: int = Form(10),
     stop_words: str = Form(""),
     retention_days: str = Form(""),
+    scan_days: Annotated[list[str], Form()] = [],
     watch_future: str | None = Form(None),
     enabled: str | None = Form(None),
     db: Session = Depends(get_db),
@@ -559,8 +600,19 @@ def update_subscription_profile(
     sub.min_duration_seconds = max(min_duration_minutes, 0) * 60
     sub.extra_stop_words = stop_words
     sub.retention_days = parse_retention_form(retention_days)
+    previous_days = serialize_scan_days(scan_days_selected(sub.scan_days))
+    sub.scan_days = serialize_scan_days(set(scan_days or []))
     sub.watch_future = watch_future == "on"
+    was_enabled = sub.enabled
     sub.enabled = enabled == "on"
+    if sub.enabled and (
+        not was_enabled
+        or previous_days != sub.scan_days
+        or sub.next_scan_at is None
+    ):
+        sub.next_scan_at = schedule_next_scan(now(), scan_days=sub.scan_days)
+    if not sub.enabled:
+        sub.next_scan_at = None
     db.commit()
 
     return RedirectResponse(

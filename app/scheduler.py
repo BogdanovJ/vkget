@@ -84,6 +84,23 @@ def jitter_hours(low: int, high: int):
     return timedelta(minutes=random.randint(low * 60, high * 60))
 
 
+def schedule_next_scan(
+    after: datetime | None = None,
+    *,
+    scan_days: str | None = None,
+    min_hours: int | None = None,
+    max_hours: int | None = None,
+) -> datetime:
+    from .scan_days import next_scan_at
+
+    return next_scan_at(
+        after or now(),
+        scan_days=scan_days,
+        min_hours=settings.discovery_min_hours if min_hours is None else min_hours,
+        max_hours=settings.discovery_max_hours if max_hours is None else max_hours,
+    )
+
+
 def entry_recency_key(entry) -> int | None:
     """Sort key for newest-first. Timestamps beat YYYYMMDD dates."""
     if not entry:
@@ -446,9 +463,9 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
                 sub.last_error = str(exc)[:2000]
                 sub.last_scan_result = f"FAILED · {short}"
                 sub.last_scan_at = now()
-                sub.next_scan_at = now() + jitter_hours(
-                    settings.discovery_min_hours,
-                    settings.discovery_max_hours,
+                sub.next_scan_at = schedule_next_scan(
+                    now(),
+                    scan_days=sub.scan_days,
                 )
                 db.commit()
         return
@@ -582,10 +599,7 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
             queued=queued,
             ignored=ignored,
         )
-        next_at = now() + jitter_hours(
-            settings.discovery_min_hours,
-            settings.discovery_max_hours,
-        )
+        next_at = schedule_next_scan(now(), scan_days=sub.scan_days)
         db.commit()
 
     head = select_newest_entry(entries)
