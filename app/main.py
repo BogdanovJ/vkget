@@ -151,6 +151,12 @@ def format_when(value: datetime | None, current: datetime | None = None) -> str:
 templates.env.filters["stamp"] = format_stamp
 templates.env.filters["when"] = format_when
 templates.env.filters["vkvideo"] = to_vkvideo
+templates.env.tests["usable_title"] = (
+    lambda title, video=None: is_usable_video_title(
+        title,
+        getattr(video, "external_id", "") if video is not None else "",
+    )
+)
 templates.env.globals["get_footer"] = footer_context
 templates.env.filters["ago"] = format_ago
 templates.env.filters["status"] = status_label
@@ -430,6 +436,9 @@ def subscription_detail(
         .order_by(Video.created_at.desc())
         .limit(500)
     ).all()
+    titles_pending = any(
+        not is_usable_video_title(video.title, video.external_id) for video in videos
+    )
 
     # individual subscription page
     return templates.TemplateResponse(
@@ -439,12 +448,41 @@ def subscription_detail(
             "sub": sub,
             "videos": videos,
             "already": already == "1",
+            "titles_pending": titles_pending,
             "retention_label": describe_retention(
                 sub.retention_days,
                 get_common_retention_days(db),
             ),
         },
     )
+
+
+@app.get("/api/subscriptions/{sub_id}/titles")
+def api_subscription_titles(sub_id: int, db: Session = Depends(get_db)):
+    """Lightweight catalogue titles for background refresh on the sub page."""
+    sub = db.get(Subscription, sub_id)
+    if not sub:
+        raise HTTPException(404)
+    videos = db.scalars(
+        select(Video)
+        .where(Video.subscription_id == sub_id)
+        .order_by(Video.created_at.desc())
+        .limit(500)
+    ).all()
+    rows = []
+    pending = 0
+    for video in videos:
+        usable = is_usable_video_title(video.title, video.external_id)
+        if not usable:
+            pending += 1
+        rows.append(
+            {
+                "id": video.id,
+                "title": video.display_title(),
+                "pending": not usable,
+            }
+        )
+    return {"ok": True, "pending": pending, "videos": rows}
 
 @app.post("/subscriptions/{sub_id}/profile")
 def update_subscription_profile(

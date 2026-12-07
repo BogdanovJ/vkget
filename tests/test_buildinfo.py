@@ -60,6 +60,38 @@ class BuildInfoTests(unittest.TestCase):
         ), patch("app.buildinfo.httpx.Client", FakeClient):
             self.assertEqual(gateway_git_sha(force=True), "aaaaaaa")
 
+    def test_gateway_sha_falls_back_to_healthz(self):
+        class FakeResponse:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self._payload
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url):
+                if url.endswith("/status"):
+                    return FakeResponse({"connected": False})
+                return FakeResponse({"ok": True, "git_sha": "bbbbbbbbbbbb"})
+
+        with patch(
+            "app.buildinfo.gateway_base_url",
+            return_value="http://vpn-gateway:8081",
+        ), patch("app.buildinfo.httpx.Client", FakeClient):
+            self.assertEqual(gateway_git_sha(force=True), "bbbbbbb")
+
     def test_base_footer_shows_version_line(self):
         fake_footer = {"app_sha": "7a03596", "gateway_sha": "7a03596"}
         with patch.dict(templates.env.globals, {"get_footer": lambda: fake_footer}):
@@ -78,6 +110,7 @@ class GatewayStatusShaTests(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "vpn-gateway" / "server.py").read_text()
         self.assertIn("GIT_SHA = (os.getenv(\"VKGET_GIT_SHA\") or \"\").strip()", source)
         self.assertIn('"git_sha": GIT_SHA', source)
+        self.assertIn('{"ok": True, "git_sha": GIT_SHA}', source)
 
 
 class VpnPolicyButtonTests(unittest.TestCase):

@@ -601,7 +601,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in {"/healthz", "/"}:
-            self._send(200, {"ok": True})
+            self._send(200, {"ok": True, "git_sha": GIT_SHA})
             return
         if self.path == "/status":
             with _lock:

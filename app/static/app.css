@@ -154,6 +154,7 @@ h2{
   display:block;
   overflow-wrap:anywhere;
 }
+.pending-title{opacity:.55}
 .row small{
   font-size:10px;
   opacity:.65;

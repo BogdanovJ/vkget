@@ -545,13 +545,12 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
 
             if status == "QUEUED":
                 queued += 1
+                # Only resolve titles needed for imminent downloads during scan.
+                # History / filtered rows fill in lazily via the background loop.
+                if not is_usable_video_title(video_title, external_id):
+                    inspect_indexes.append(len(new_videos))
             else:
                 ignored += 1
-
-            # Resolve human titles for queued downloads and history alike so the
-            # catalogue / later filenames are not left as URL bits.
-            if not is_usable_video_title(video_title, external_id):
-                inspect_indexes.append(len(new_videos))
 
             new_videos.append(
                 {
@@ -692,19 +691,44 @@ def _apply_resolved_metadata(
         job.upload_date = date
 
 
-async def resolve_placeholder_queued_titles(limit: int = 1):
-    """Fill real titles/channel/date for queued rows that still store URL bits."""
+async def resolve_placeholder_titles(limit: int = 3):
+    """Fill real titles/channel/date in the background, a few rows per tick.
+
+    Prefers queued downloads, then catalogue/history leftovers so scans stay fast.
+    """
     with SessionLocal() as db:
-        jobs = db.scalars(
-            select(Video)
-            .where(Video.status.in_(["QUEUED", "FAILED_TEMPORARY"]))
-            .order_by(Video.next_attempt_at.asc())
-            .limit(50)
-        ).all()
+        preferred = list(
+            db.scalars(
+                select(Video)
+                .where(Video.status.in_(["QUEUED", "FAILED_TEMPORARY"]))
+                .order_by(Video.next_attempt_at.asc())
+                .limit(50)
+            ).all()
+        )
+        backlog = list(
+            db.scalars(
+                select(Video)
+                .where(
+                    Video.status.in_(
+                        [
+                            "IGNORED_INITIAL_HISTORY",
+                            "IGNORED_FILTER",
+                            "IGNORED_MANUAL",
+                            "COMPLETED",
+                            "PAUSED",
+                        ]
+                    )
+                )
+                .order_by(Video.id.desc())
+                .limit(100)
+            ).all()
+        )
         targets = []
-        for job in jobs:
-            if not _needs_metadata_inspect(job):
+        seen_ids: set[int] = set()
+        for job in preferred + backlog:
+            if job.id in seen_ids or not _needs_metadata_inspect(job):
                 continue
+            seen_ids.add(job.id)
             targets.append(
                 (
                     job.id,
@@ -728,9 +752,14 @@ async def resolve_placeholder_queued_titles(limit: int = 1):
         )
         with SessionLocal() as db:
             job = db.get(Video, video_id)
-            if job and job.status in {"QUEUED", "FAILED_TEMPORARY"}:
+            if job:
                 _apply_resolved_metadata(job, meta)
                 db.commit()
+
+
+# Keep the old name as an alias for tests/imports that still call it.
+async def resolve_placeholder_queued_titles(limit: int = 3):
+    await resolve_placeholder_titles(limit=limit)
 
 async def run_one_download() -> bool:
     with SessionLocal() as db:
@@ -1119,11 +1148,13 @@ async def scheduler_loop():
             for sub_id in due_ids:
                 await scan_subscription(sub_id)
 
-            await resolve_placeholder_queued_titles()
+            await resolve_placeholder_titles()
             release_fragment_completions()
             downloaded = await run_one_download()
             if not downloaded:
                 await rename_one_completed_file()
+                # When idle, burn down catalogue title leftovers faster.
+                await resolve_placeholder_titles(limit=5)
             await sweep_orphan_partials()
             with SessionLocal() as db:
                 apply_retention(db)

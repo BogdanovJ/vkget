@@ -365,7 +365,7 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
         self.engine.dispose()
         os.unlink(self.path)
 
-    async def test_scan_resolves_queued_and_history_placeholder_titles(self):
+    async def test_scan_resolves_queued_titles_but_defers_history(self):
         with self.Session() as db:
             sub = Subscription(
                 source_url="https://vk.com/playlist/-1_2",
@@ -423,10 +423,7 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
 
             await scan_subscription(sub_id, initial=True)
 
-        self.assertEqual(
-            inspected,
-            ["https://vk.com/video-1_1", "https://vk.com/video-1_2"],
-        )
+        self.assertEqual(inspected, ["https://vk.com/video-1_1"])
         with self.Session() as db:
             videos = {
                 v.external_id: v
@@ -438,12 +435,55 @@ class ScanQueueTitleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(videos["-1_1"].upload_date, "20240115")
             self.assertEqual(videos["-1_1"].display_title(), "Real queued lecture")
             self.assertEqual(videos["-1_2"].status, "IGNORED_INITIAL_HISTORY")
-            self.assertEqual(videos["-1_2"].title, "Older history talk")
-            self.assertEqual(videos["-1_2"].display_title(), "Older history talk")
+            self.assertEqual(videos["-1_2"].title, "-1_2")
             sub = db.get(Subscription, sub_id)
             self.assertEqual(sub.newest_video_id, "-1_1")
             self.assertEqual(sub.newest_video_title, "Real queued lecture")
             self.assertEqual(sub.newest_video_at, datetime(2024, 1, 15))
+
+    async def test_background_resolver_fills_history_titles(self):
+        with self.Session() as db:
+            sub = Subscription(
+                source_url="https://vk.com/playlist/-1_2",
+                title="Algebra",
+                enabled=True,
+            )
+            db.add(sub)
+            db.flush()
+            db.add(
+                Video(
+                    subscription_id=sub.id,
+                    source="vk",
+                    external_id="-1_2",
+                    webpage_url="https://vk.com/video-1_2",
+                    title="-1_2",
+                    channel="Unknown",
+                    status="IGNORED_INITIAL_HISTORY",
+                    ignore_reason="initial history",
+                )
+            )
+            db.commit()
+
+        async def fake_resolve(url, *, title="", channel="", upload_date=None, external_id=""):
+            return {
+                "title": "Older history talk",
+                "channel": "Algebra channel",
+                "upload_date": "20240101",
+            }
+
+        with patch("app.scheduler.SessionLocal", self.Session), patch(
+            "app.scheduler.resolve_video_metadata",
+            side_effect=fake_resolve,
+        ):
+            from app.scheduler import resolve_placeholder_titles
+
+            await resolve_placeholder_titles(limit=3)
+
+        with self.Session() as db:
+            video = db.scalar(select(Video))
+            self.assertEqual(video.title, "Older history talk")
+            self.assertEqual(video.channel, "Algebra channel")
+            self.assertEqual(video.upload_date, "20240101")
 
     async def test_scan_does_not_inspect_queued_human_title(self):
         with self.Session() as db:
