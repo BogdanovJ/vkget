@@ -23,6 +23,12 @@ from .models import (
     shown_channel,
     status_label,
 )
+from .catalogue import (
+    catalogue_page,
+    get_catalogue_per_page,
+    parse_per_page,
+    set_catalogue_per_page,
+)
 from .retention import (
     describe_retention,
     get_common_retention_days,
@@ -51,6 +57,7 @@ from .selfcheck import load_selfcheck, run_selfcheck, selfcheck_summary
 from .scheduler import (
     prepare_download_share,
     recover_interrupted_downloads,
+    resolve_placeholder_titles_for_ids,
     run_one_download,
     scan_subscription,
     scheduler_loop,
@@ -420,27 +427,48 @@ async def add_one_off(
     return RedirectResponse("/queue", status_code=303)
 
 @app.get("/subscriptions/{sub_id}", response_class=HTMLResponse)
-def subscription_detail(
+async def subscription_detail(
     sub_id: int,
     request: Request,
     already: str | None = None,
+    page: int = 1,
+    per_page: str | None = None,
     db: Session = Depends(get_db),
 ):
     sub = db.get(Subscription, sub_id)
     if not sub:
         raise HTTPException(404)
 
+    chosen = parse_per_page(per_page)
+    if chosen is not None:
+        set_catalogue_per_page(db, chosen)
+        size = chosen
+    else:
+        size = get_catalogue_per_page(db)
+
+    total = (
+        db.scalar(
+            select(func.count()).select_from(Video).where(Video.subscription_id == sub_id)
+        )
+        or 0
+    )
+    paging = catalogue_page(total, page, size)
     videos = db.scalars(
         select(Video)
         .where(Video.subscription_id == sub_id)
         .order_by(Video.created_at.desc())
-        .limit(500)
+        .offset(paging["offset"])
+        .limit(paging["per_page"])
     ).all()
-    titles_pending = any(
-        not is_usable_video_title(video.title, video.external_id) for video in videos
-    )
+    pending_ids = [
+        video.id
+        for video in videos
+        if not is_usable_video_title(video.title, video.external_id)
+    ]
+    titles_pending = bool(pending_ids)
+    if pending_ids:
+        asyncio.create_task(resolve_placeholder_titles_for_ids(pending_ids, limit=5))
 
-    # individual subscription page
     return templates.TemplateResponse(
         request=request,
         name="subscription.html",
@@ -449,6 +477,7 @@ def subscription_detail(
             "videos": videos,
             "already": already == "1",
             "titles_pending": titles_pending,
+            "paging": paging,
             "retention_label": describe_retention(
                 sub.retention_days,
                 get_common_retention_days(db),
@@ -458,16 +487,30 @@ def subscription_detail(
 
 
 @app.get("/api/subscriptions/{sub_id}/titles")
-def api_subscription_titles(sub_id: int, db: Session = Depends(get_db)):
-    """Lightweight catalogue titles for background refresh on the sub page."""
+def api_subscription_titles(
+    sub_id: int,
+    page: int = 1,
+    per_page: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Lightweight catalogue titles for the visible page."""
     sub = db.get(Subscription, sub_id)
     if not sub:
         raise HTTPException(404)
+    size = parse_per_page(per_page) or get_catalogue_per_page(db)
+    total = (
+        db.scalar(
+            select(func.count()).select_from(Video).where(Video.subscription_id == sub_id)
+        )
+        or 0
+    )
+    paging = catalogue_page(total, page, size)
     videos = db.scalars(
         select(Video)
         .where(Video.subscription_id == sub_id)
         .order_by(Video.created_at.desc())
-        .limit(500)
+        .offset(paging["offset"])
+        .limit(paging["per_page"])
     ).all()
     rows = []
     pending = 0
@@ -482,7 +525,13 @@ def api_subscription_titles(sub_id: int, db: Session = Depends(get_db)):
                 "pending": not usable,
             }
         )
-    return {"ok": True, "pending": pending, "videos": rows}
+    return {
+        "ok": True,
+        "pending": pending,
+        "page": paging["page"],
+        "per_page": paging["per_page"],
+        "videos": rows,
+    }
 
 @app.post("/subscriptions/{sub_id}/profile")
 def update_subscription_profile(

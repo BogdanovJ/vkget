@@ -3,9 +3,14 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from app.catalogue import catalogue_page
 from app.main import templates
 from app.models import Video
 from app.ytdlp import to_vkvideo
+
+
+def _empty_paging():
+    return catalogue_page(0, 1, 50)
 
 
 def setUpModule():
@@ -86,6 +91,8 @@ class VkvideoFilterTests(unittest.TestCase):
         html = templates.env.get_template("subscription.html").render(
             sub=FakeSub(),
             videos=[],
+            paging=_empty_paging(),
+            titles_pending=False,
         )
         self.assertIn(DISPLAY, html)
         self.assertNotIn(STORED, html)
@@ -102,6 +109,8 @@ class VkvideoFilterTests(unittest.TestCase):
             sub=FakeSub(),
             videos=[],
             already=True,
+            paging=_empty_paging(),
+            titles_pending=False,
         )
         self.assertIn("ALREADY SUBSCRIBED", html)
         self.assertIn("ONE ROW ON THE BOARD", html)
@@ -119,6 +128,8 @@ class VkvideoFilterTests(unittest.TestCase):
         html = templates.env.get_template("subscription.html").render(
             sub=FakeSub(),
             videos=[video],
+            paging=catalogue_page(1, 1, 50),
+            titles_pending=False,
         )
         self.assertIn("2026-09-19", html)
         self.assertIn("КСТАТИ #113", html)
@@ -143,6 +154,8 @@ class VkvideoFilterTests(unittest.TestCase):
         detail = templates.env.get_template("subscription.html").render(
             sub=sub,
             videos=[],
+            paging=_empty_paging(),
+            titles_pending=False,
         )
         self.assertIn("NEWEST VIDEO: 19 Sep 2026, 09:00 · КСТАТИ #113", home)
         self.assertIn("NEWEST VIDEO: 19 Sep 2026, 09:00 · КСТАТИ #113", listing)
