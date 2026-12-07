@@ -135,6 +135,17 @@ def ensure_schema():
                     "ADD COLUMN retention_days INTEGER NULL"
                 )
             )
+        columns.add("retention_days")
+    if "scan_days" not in columns:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE subscriptions "
+                    "ADD COLUMN scan_days VARCHAR(32) NOT NULL "
+                    "DEFAULT '0,1,2,3,4,5,6'"
+                )
+            )
+        columns.add("scan_days")
     ensure_subscription_identity(engine)
     if "videos" in inspector.get_table_names():
         video_columns = {col["name"] for col in inspector.get_columns("videos")}

@@ -65,7 +65,9 @@ class SelfCheckTests(unittest.TestCase):
     def _ok_db(self):
         return patch(
             "app.selfcheck._database_check",
-            return_value=ComponentCheck("database", "DATABASE", True, "OK", "connected", "ok"),
+            return_value=ComponentCheck(
+                "database", "SQLITE", True, "OK", "sqlite 3.45.1", "ok"
+            ),
         )
 
     def test_image_sha_is_reported(self):
@@ -262,6 +264,37 @@ class SelfCheckTests(unittest.TestCase):
         summary = selfcheck_summary(report)
         self.assertEqual(summary["status"], "OK")
         self.assertEqual(summary["components"][0]["id"], "ytdlp")
+
+    def test_summary_includes_sqlite(self):
+        report = {
+            "ok": True,
+            "attention": False,
+            "checked_at": "2026-12-07T10:00:00",
+            "components": [
+                {
+                    "id": "ytdlp",
+                    "name": "YT-DLP",
+                    "ok": True,
+                    "status": "OK",
+                    "current": "2026.09.01",
+                    "latest": "",
+                    "detail": "ok",
+                },
+                {
+                    "id": "database",
+                    "name": "SQLITE",
+                    "ok": True,
+                    "status": "OK",
+                    "current": "sqlite 3.45.1",
+                    "latest": "",
+                    "detail": "ok",
+                },
+            ],
+        }
+        summary = selfcheck_summary(report)
+        ids = [item["id"] for item in summary["components"]]
+        self.assertIn("database", ids)
+        self.assertEqual(summary["components"][-1]["current"], "sqlite 3.45.1")
 
 
 class SystemTemplateTests(unittest.TestCase):

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="hero">
-  <div>
+  <div class="hero-copy">
     <div class="eyebrow">SUBSCRIPTION #{{ sub.id }}</div>
     <h1>{{ sub.display_title() }}</h1>
-    <p class="muted"><a href="{{ sub.source_url|vkvideo }}" target="_blank" rel="noopener">{{ sub.source_url|vkvideo }}</a></p>
+    <p class="muted source-url"><a href="{{ sub.source_url|vkvideo }}" target="_blank" rel="noopener">{{ sub.source_url|vkvideo }}</a></p>
   </div>
 
   <form method="post" action="/subscriptions/{{ sub.id }}/scan">
@@ -31,6 +31,7 @@
   <span>NEXT: {{ sub.next_scan_at|when if sub.enabled else "NONE" }}</span>
   <span>NEWEST: {{ sub.newest_video_line() or "UNKNOWN" }}</span>
   <span>RETENTION: {{ retention_label|default("KEEP", true) }}</span>
+  <span>SCAN DAYS: {% for day, label in weekday_labels if day in scan_days %}{{ label }}{% if not loop.last %} {% endif %}{% endfor %}</span>
 </section>
 
 <section class="panel">
@@ -48,6 +49,17 @@
     <label>RETENTION (DAYS)</label>
     <input type="number" name="retention_days" min="0" step="1" placeholder="COMMON" value="{% if sub.retention_days is not none %}{{ sub.retention_days }}{% endif %}">
     <p class="muted">BLANK USES THE COMMON POLICY. 0 KEEPS FILES.</p>
+
+    <label>SCAN DAYS</label>
+    <div class="day-grid">
+      {% for day, label in weekday_labels %}
+      <label class="check day">
+        <input type="checkbox" name="scan_days" value="{{ day }}"{% if day in scan_days %} checked{% endif %}>
+        {{ label }}
+      </label>
+      {% endfor %}
+    </div>
+    <p class="muted">POLL ONLY ON SELECTED DAYS. HOUR STAYS RANDOM.</p>
 
     <label class="check">
       <input type="checkbox" name="enabled"{% if sub.enabled %} checked{% endif %}>

@@ -248,15 +248,30 @@ def _storage_check() -> ComponentCheck:
     return ComponentCheck("storage", "STORAGE", False, "ERROR", root, detail)
 
 
+def _sqlite_version(conn) -> str:
+    try:
+        row = conn.execute(text("SELECT sqlite_version()")).scalar()
+    except Exception:
+        return ""
+    return str(row or "").strip()
+
+
 def _database_check() -> ComponentCheck:
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        return ComponentCheck("database", "DATABASE", True, "OK", "connected", "SELECT 1 succeeded")
+            version = _sqlite_version(conn)
+        label = f"sqlite {version}" if version else "connected"
+        detail = (
+            f"SQLite {version} · SELECT 1 succeeded"
+            if version
+            else "SELECT 1 succeeded"
+        )
+        return ComponentCheck("database", "SQLITE", True, "OK", label, detail)
     except Exception as exc:
         return ComponentCheck(
             "database",
-            "DATABASE",
+            "SQLITE",
             False,
             "ERROR",
             "—",
@@ -451,7 +466,7 @@ def load_selfcheck(
 
 
 def selfcheck_summary(report: dict) -> dict:
-    wanted = ("ytdlp", "ffmpeg", "storage", "cookies")
+    wanted = ("ytdlp", "ffmpeg", "storage", "cookies", "database")
     by_id = {item["id"]: item for item in report.get("components") or []}
     return {
         "ok": bool(report.get("ok")),

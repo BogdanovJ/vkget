@@ -61,6 +61,17 @@ nav a:hover{color:var(--accent)}
   gap:20px;
   margin-bottom:24px;
 }
+.hero-copy{
+  min-width:0;
+  flex:1 1 auto;
+}
+.hero .source-url,
+.hero .source-url a{
+  display:block;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
 
 h1{
   font-size:34px;
@@ -102,6 +113,7 @@ h2{
 .stat{
   padding:22px;
   border-right:2px solid var(--fg);
+  border-bottom:0;
 }
 
 .stat:last-child{border-right:0}
@@ -355,11 +367,47 @@ footer.build-footer{
   gap:16px;
   margin-bottom:12px;
 }
+.vpn-status.wide{
+  grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+}
 .vpn-status > *,
 .stat,
 .schedule-item{
   min-width:0;
   overflow-wrap:anywhere;
+}
+.recent-filters{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px 14px;
+  align-items:end;
+  margin:0 0 14px;
+  width:100%;
+}
+.recent-filters label{
+  display:grid;
+  gap:6px;
+  margin:0;
+  font-size:10px;
+  letter-spacing:1.5px;
+  min-width:0;
+  flex:1 1 120px;
+}
+.recent-filters select{
+  width:100%;
+  min-width:0;
+  padding:8px 10px;
+  font-size:11px;
+}
+.day-grid{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 14px;
+}
+.day-grid .check.day{
+  margin:0;
+  font-size:11px;
+  letter-spacing:1px;
 }
 
 .vpn-status em{
@@ -382,20 +430,19 @@ footer.build-footer{
   opacity:.7;
 }
 
-.vpn-status.wide{
-  grid-template-columns:repeat(5,1fr);
-}
-
 .vpn-flag{
   min-width:72px;
   text-align:center;
   font-size:16px;
   font-weight:900;
+  border:1px solid var(--accent);
+  box-sizing:border-box;
 }
 .vpn-flag.off{opacity:.55}
 .vpn-flag.on{
   background:var(--accent);
   color:var(--bg);
+  border-color:var(--accent);
 }
 
 .vpn-routing p{margin:0 0 10px}
@@ -406,16 +453,27 @@ footer.build-footer{
 .profile-card{
   display:flex;
   justify-content:space-between;
+  align-items:flex-start;
   gap:16px;
   padding:14px 0;
   border-top:1px dashed rgba(232,230,217,.45);
 }
 .profile-card:first-of-type{border-top:0}
+.profile-card > :first-child{
+  flex:1 1 auto;
+  min-width:0;
+}
+.profile-card .status{
+  flex:0 0 auto;
+  max-width:none;
+  white-space:nowrap;
+}
 .profile-card strong,.profile-card small{display:block}
 .profile-card small{
   font-size:10px;
   opacity:.7;
   margin-top:4px;
+  overflow-wrap:anywhere;
 }
 .panel code{
   font: inherit;
@@ -451,12 +509,24 @@ table.data th{
 @media(max-width:760px){
   .grid{grid-template-columns:1fr}
   .stats{grid-template-columns:1fr 1fr}
-  .stat:nth-child(2){border-right:0}
-  .stat{border-bottom:2px solid var(--fg)}
+  .stat{
+    border-right:2px solid var(--fg);
+    border-bottom:2px solid var(--fg);
+  }
+  .stat:nth-child(2n){border-right:0}
+  .stat:nth-last-child(-n+2){border-bottom:0}
   .schedule{grid-template-columns:1fr}
   .schedule-item{border-right:0;border-bottom:2px solid var(--fg)}
   .schedule-item:last-child{border-bottom:0}
   .vpn-status,.vpn-status.wide{grid-template-columns:1fr 1fr}
+  .hero{
+    align-items:flex-start;
+    flex-direction:column;
+  }
+  .hero .vpn-flag,
+  .hero .badge{
+    align-self:flex-start;
+  }
   nav{gap:8px 12px}
   .topbar{padding:10px 14px}
   .shell{padding:20px 14px calc(88px + env(safe-area-inset-bottom))}
