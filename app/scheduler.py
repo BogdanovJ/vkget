@@ -757,6 +757,49 @@ async def resolve_placeholder_titles(limit: int = 3):
                 db.commit()
 
 
+async def resolve_placeholder_titles_for_ids(video_ids: list[int], *, limit: int = 5):
+    """Resolve specific catalogue rows first (visible page), then fall back."""
+    wanted = [int(value) for value in video_ids if value]
+    if not wanted:
+        return await resolve_placeholder_titles(limit=limit)
+    with SessionLocal() as db:
+        jobs = list(
+            db.scalars(select(Video).where(Video.id.in_(wanted[:50]))).all()
+        )
+        by_id = {job.id: job for job in jobs}
+        targets = []
+        for video_id in wanted:
+            job = by_id.get(video_id)
+            if not job or not _needs_metadata_inspect(job):
+                continue
+            targets.append(
+                (
+                    job.id,
+                    job.webpage_url,
+                    job.title,
+                    job.channel,
+                    job.upload_date,
+                    job.external_id,
+                )
+            )
+            if len(targets) >= limit:
+                break
+
+    for video_id, url, title, channel, upload_date, external_id in targets:
+        meta = await resolve_video_metadata(
+            url,
+            title=title,
+            channel=channel,
+            upload_date=upload_date,
+            external_id=external_id,
+        )
+        with SessionLocal() as db:
+            job = db.get(Video, video_id)
+            if job:
+                _apply_resolved_metadata(job, meta)
+                db.commit()
+
+
 # Keep the old name as an alias for tests/imports that still call it.
 async def resolve_placeholder_queued_titles(limit: int = 3):
     await resolve_placeholder_titles(limit=limit)

@@ -73,8 +73,32 @@
 
 <section class="panel">
   <h2>CATALOGUE</h2>
+  <div class="catalogue-toolbar">
+    <form method="get" action="/subscriptions/{{ sub.id }}" class="per-page-form">
+      {% if already %}<input type="hidden" name="already" value="1">{% endif %}
+      <input type="hidden" name="page" value="1">
+      <label for="per-page">PER PAGE</label>
+      <select id="per-page" name="per_page" onchange="this.form.submit()">
+        {% for size in paging.allowed_per_page %}
+        <option value="{{ size }}"{% if size == paging.per_page %} selected{% endif %}>{{ size }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <span class="muted">
+      {{ paging.total }} VIDEO{% if paging.total != 1 %}S{% endif %}
+      · PAGE {{ paging.page }} / {{ paging.pages }}
+    </span>
+    <span class="pager">
+      {% if paging.has_prev %}
+      <a class="buttonlike small" href="/subscriptions/{{ sub.id }}?page={{ paging.prev_page }}&per_page={{ paging.per_page }}{% if already %}&already=1{% endif %}">PREV</a>
+      {% endif %}
+      {% if paging.has_next %}
+      <a class="buttonlike small" href="/subscriptions/{{ sub.id }}?page={{ paging.next_page }}&per_page={{ paging.per_page }}{% if already %}&already=1{% endif %}">NEXT</a>
+      {% endif %}
+    </span>
+  </div>
   {% if titles_pending %}
-  <p class="muted" id="titles-pending">Resolving titles in the background…</p>
+  <p class="muted" id="titles-pending">Resolving titles for this page…</p>
   {% endif %}
 
   {% for v in videos %}
@@ -104,19 +128,36 @@
   {% else %}
     <p class="muted">CATALOGUE EMPTY.</p>
   {% endfor %}
+
+  {% if paging.pages > 1 %}
+  <div class="catalogue-toolbar bottom">
+    <span class="muted">PAGE {{ paging.page }} / {{ paging.pages }}</span>
+    <span class="pager">
+      {% if paging.has_prev %}
+      <a class="buttonlike small" href="/subscriptions/{{ sub.id }}?page={{ paging.prev_page }}&per_page={{ paging.per_page }}{% if already %}&already=1{% endif %}">PREV</a>
+      {% endif %}
+      {% if paging.has_next %}
+      <a class="buttonlike small" href="/subscriptions/{{ sub.id }}?page={{ paging.next_page }}&per_page={{ paging.per_page }}{% if already %}&already=1{% endif %}">NEXT</a>
+      {% endif %}
+    </span>
+  </div>
+  {% endif %}
 </section>
 {% if titles_pending %}
 <script>
 (function () {
   const subId = {{ sub.id }};
+  const page = {{ paging.page }};
+  const perPage = {{ paging.per_page }};
   const notice = document.getElementById("titles-pending");
   let tries = 0;
   async function refreshTitles() {
     tries += 1;
     try {
-      const response = await fetch("/api/subscriptions/" + subId + "/titles", {
-        headers: { Accept: "application/json" },
-      });
+      const response = await fetch(
+        "/api/subscriptions/" + subId + "/titles?page=" + page + "&per_page=" + perPage,
+        { headers: { Accept: "application/json" } }
+      );
       if (!response.ok) throw new Error("titles fetch failed");
       const data = await response.json();
       for (const row of data.videos || []) {
@@ -134,10 +175,10 @@
     } catch (_err) {
       /* keep polling */
     }
-    if (tries < 60) window.setTimeout(refreshTitles, 5000);
+    if (tries < 60) window.setTimeout(refreshTitles, 4000);
     else if (notice) notice.textContent = "Still resolving titles in the background.";
   }
-  window.setTimeout(refreshTitles, 4000);
+  window.setTimeout(refreshTitles, 2500);
 })();
 </script>
 {% endif %}
