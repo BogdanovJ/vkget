@@ -36,6 +36,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history so each image can be stamped with the last commit
+          # that touched its own build context, not the shared publish SHA.
+          fetch-depth: 0
+
+      - name: Module commits
+        id: module-sha
+        run: |
+          set -euo pipefail
+          app="$(git log -1 --format=%H -- Dockerfile requirements.txt app || true)"
+          gateway="$(git log -1 --format=%H -- vpn-gateway || true)"
+          echo "app=${app:-${{ github.sha }}}" >> "$GITHUB_OUTPUT"
+          echo "gateway=${gateway:-${{ github.sha }}}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v4
 
@@ -76,7 +89,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VKGET_GIT_SHA=${{ github.sha }}
+            VKGET_GIT_SHA=${{ steps.module-sha.outputs.app }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -91,7 +104,7 @@ jobs:
           tags: ${{ steps.meta-gateway.outputs.tags }}
           labels: ${{ steps.meta-gateway.outputs.labels }}
           build-args: |
-            VKGET_GIT_SHA=${{ github.sha }}
+            VKGET_GIT_SHA=${{ steps.module-sha.outputs.gateway }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

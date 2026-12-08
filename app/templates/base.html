@@ -27,7 +27,33 @@
 
   {% set footer = get_footer() if get_footer is defined else {"app_sha": "dev", "gateway_sha": "—"} %}
   <footer class="build-footer">
+    {% if footer.app_sha == footer.gateway_sha %}
+    {{ footer.app_sha }}
+    {% else %}
     vkget {{ footer.app_sha }} · vpn-gateway {{ footer.gateway_sha }}
+    {% endif %}
   </footer>
+
+  <div id="think" class="think" hidden>
+    <div class="think-card">
+      <div class="mascot" aria-hidden="true">
+        <span class="mascot-sprite"></span>
+      </div>
+      <p>WORKING</p>
+    </div>
+  </div>
+  <script>
+  (function () {
+    const overlay = document.getElementById("think");
+    if (!overlay) return;
+    document.addEventListener("submit", function (event) {
+      const form = event.target;
+      if (!form || form.tagName !== "FORM") return;
+      const method = (form.getAttribute("method") || "get").toLowerCase();
+      if (method !== "post") return;
+      overlay.hidden = false;
+    });
+  })();
+  </script>
 </body>
 </html>

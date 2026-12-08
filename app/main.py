@@ -116,6 +116,7 @@ from .ytdlp import (
     label_from_url,
     normalize_vk_url,
     playlist_pick_items,
+    resolve_pick_titles,
     resolve_video_metadata,
     subscription_source_key,
     title_from_entry,
@@ -608,6 +609,15 @@ async def confirm_one_off_playlist(
     set_queue_flash(db, message)
     emit(LEVEL_INFO, message, source="queue")
     return RedirectResponse("/queue", status_code=303)
+
+
+@app.post("/api/one-off/titles")
+async def api_one_off_titles(payload: dict):
+    """Resolve a few playlist-picker names. The page polls until they settle."""
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        raise HTTPException(400, "Invalid titles payload")
+    return await resolve_pick_titles(items)
 
 @app.get("/subscriptions/{sub_id}", response_class=HTMLResponse)
 async def subscription_detail(
