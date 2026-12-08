@@ -126,6 +126,28 @@ def retry_now(db, video: Video) -> bool:
     return True
 
 
+def queue_batch_front(db, videos: list[Video]) -> int:
+    """Put videos at the front of the waiting queue, preserving order."""
+    ready: list[Video] = []
+    for video in videos:
+        if not video or video.status == "DOWNLOADING":
+            continue
+        video.status = "QUEUED"
+        video.next_attempt_at = now()
+        video.ignore_reason = None
+        ready.append(video)
+    if not ready:
+        return 0
+    ready_ids = {video.id for video in ready}
+    items = _active_queue(db)
+    rest = [item for item in items if item.id not in ready_ids]
+    downloading = [item for item in rest if item.status == "DOWNLOADING"]
+    waiting = [item for item in rest if item.status != "DOWNLOADING"]
+    _renumber(downloading + ready + waiting)
+    db.commit()
+    return len(ready)
+
+
 def promote_for_download(db, video: Video) -> str | None:
     """Move a row to the front. Returns 'now' when idle, 'next' when busy."""
     if not retry_now(db, video):

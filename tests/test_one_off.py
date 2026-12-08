@@ -9,8 +9,10 @@ from unittest.mock import AsyncMock, patch
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from fastapi import Request
+
 from app.db import Base
-from app.main import add_one_off
+from app.main import add_one_off, confirm_one_off_playlist
 from app.models import Video
 from app.queue import list_queue, pop_queue_flash
 
@@ -23,6 +25,41 @@ def _inspect(external_id="-220754053_456246718", title="One off talk"):
         "channel": "Lectures",
         "upload_date": "20240115",
     }
+
+
+def _playlist_dump():
+    return {
+        "_type": "playlist",
+        "title": "Club talks",
+        "channel": "Lectures",
+        "entries": [
+            {
+                "id": "-1_100",
+                "title": "First talk",
+                "webpage_url": "https://vkvideo.ru/video-1_100",
+                "channel": "Lectures",
+                "upload_date": "20240101",
+            },
+            {
+                "id": "-1_200",
+                "title": "Second talk",
+                "webpage_url": "https://vkvideo.ru/video-1_200",
+                "channel": "Lectures",
+                "upload_date": "20240102",
+            },
+            {
+                "id": "-1_300",
+                "title": "Third talk",
+                "url": "https://vk.com/video-1_300",
+                "uploader": "Lectures",
+                "upload_date": "20240103",
+            },
+        ],
+    }
+
+
+def _request():
+    return Request({"type": "http", "method": "POST", "path": "/one-off", "headers": []})
 
 
 def _video(external_id, *, status="QUEUED", title=None, ignore_reason=None):
@@ -62,6 +99,7 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             AsyncMock(return_value=_inspect()),
         ):
             response = await add_one_off(
+                _request(),
                 "https://vkvideo.ru/video-220754053_456246718",
                 db,
             )
@@ -94,6 +132,7 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             AsyncMock(return_value=_inspect(title="Requested again")),
         ):
             await add_one_off(
+                _request(),
                 "https://vkvideo.ru/video-220754053_456246718",
                 db,
             )
@@ -122,6 +161,7 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             AsyncMock(return_value=_inspect()),
         ):
             await add_one_off(
+                _request(),
                 "https://vkvideo.ru/video-220754053_456246718",
                 db,
             )
@@ -147,6 +187,7 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             AsyncMock(return_value=_inspect()),
         ):
             await add_one_off(
+                _request(),
                 "https://vkvideo.ru/video-220754053_456246718",
                 db,
             )
@@ -173,6 +214,7 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             AsyncMock(return_value=_inspect()),
         ):
             response = await add_one_off(
+                _request(),
                 "https://vkvideo.ru/video-220754053_456246718",
                 db,
             )
@@ -182,6 +224,51 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             video = db.scalar(select(Video))
             self.assertEqual(video.status, "DOWNLOADING")
             self.assertEqual(pop_queue_flash(db), "Already downloading: In flight")
+
+    async def test_playlist_url_opens_picker(self):
+        with self.Session() as db, patch(
+            "app.main.inspect_playlist_flat",
+            AsyncMock(return_value=_playlist_dump()),
+        ):
+            response = await add_one_off(
+                _request(),
+                "https://vkvideo.ru/playlist/-1_2",
+                db,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.template.name, "one_off_playlist.html")
+        self.assertEqual(len(response.context["items"]), 3)
+        self.assertEqual(response.context["items"][0]["id"], "-1_100")
+
+    async def test_playlist_confirm_queues_selected_in_order(self):
+        import json
+
+        dump = _playlist_dump()
+        from app.ytdlp import playlist_pick_items
+
+        items = playlist_pick_items(dump, source_url="https://vkvideo.ru/playlist/-1_2")
+        with self.Session() as db:
+            db.add(_video("-1_old", title="Already waiting"))
+            db.commit()
+
+        with self.Session() as db:
+            response = await confirm_one_off_playlist(
+                "https://vkvideo.ru/playlist/-1_2",
+                json.dumps(items),
+                ["-1_300", "-1_100"],
+                db,
+            )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/queue")
+        with self.Session() as db:
+            queued = list_queue(db)
+            self.assertEqual(
+                [item.external_id for item in queued],
+                ["-1_300", "-1_100", "-1_old"],
+            )
+            self.assertEqual(pop_queue_flash(db), "Queued 2 videos from playlist")
 
 
 if __name__ == "__main__":

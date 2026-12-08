@@ -79,11 +79,32 @@ def describe_retention(retention_days: int | None, common: int | None) -> str:
     return f"{retention_days} DAYS"
 
 
+def remove_empty_parents(path: Path, root: Path) -> None:
+    """Remove empty directories from path's parent up to (not including) root."""
+    try:
+        root_resolved = root.resolve()
+        current = path.parent.resolve()
+    except OSError:
+        return
+    while current != root_resolved:
+        try:
+            current.relative_to(root_resolved)
+        except ValueError:
+            return
+        try:
+            current.rmdir()
+        except OSError:
+            return
+        current = current.parent
+
+
 def release_recorded_file(local_path: str | None, root: str) -> bool:
     """Unlink a recorded download inside root.
 
     True means the catalogue row may be expired: the file was removed, or it
     was already gone. False means the path is not a safe file to delete.
+    Empty parent folders under root are removed after a successful unlink or
+    when the file is already missing.
     """
     if local_path is None or not str(local_path).strip():
         return True
@@ -103,6 +124,7 @@ def release_recorded_file(local_path: str | None, root: str) -> bool:
     if resolved == root_resolved or path.is_symlink():
         return False
     if not path.exists():
+        remove_empty_parents(path, root_resolved)
         return True
     if not path.is_file():
         return False
@@ -110,6 +132,7 @@ def release_recorded_file(local_path: str | None, root: str) -> bool:
         path.unlink()
     except OSError:
         return False
+    remove_empty_parents(path, root_resolved)
     return True
 
 

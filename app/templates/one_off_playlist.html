@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}PICK · VKGET{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <div class="eyebrow">ONE-OFF PLAYLIST</div>
+    <h1>CHOOSE VIDEOS</h1>
+  </div>
+  <span class="badge">{{ items|length }} ITEMS</span>
+</section>
+
+<section class="panel">
+  <p class="muted">{{ playlist_title }} · {{ source_url }}</p>
+  <p class="muted">TICK WHAT TO QUEUE. NOTHING IS TRACKED AFTER THIS.</p>
+
+  <form method="post" action="/one-off/confirm" id="playlist-pick">
+    <input type="hidden" name="source_url" value="{{ source_url }}">
+    <input type="hidden" name="entries_json" value="{{ entries_json|e }}">
+
+    <div class="catalogue-toolbar">
+      <div class="pager">
+        <button type="button" class="small" id="select-all">SELECT ALL</button>
+        <button type="button" class="small danger" id="deselect-all">DESELECT ALL</button>
+      </div>
+      <button type="submit">QUEUE SELECTED</button>
+    </div>
+
+    {% for item in items %}
+    <label class="row big catalogue pick-row">
+      <span>
+        <strong {% if not item.title or item.title.startswith("Video ") %}class="pending-title"{% endif %}>{{ item.title }}</strong>
+        <small>{% if item.channel and item.channel != "_single" %}{{ item.channel }} · {% endif %}{{ item.id }}</small>
+      </span>
+      <span class="check">
+        <input type="checkbox" name="ids" value="{{ item.id }}" checked>
+      </span>
+    </label>
+    {% endfor %}
+
+    <div class="catalogue-toolbar bottom">
+      <div class="pager">
+        <a class="buttonlike small" href="/add">BACK</a>
+      </div>
+      <button type="submit">QUEUE SELECTED</button>
+    </div>
+  </form>
+</section>
+
+<script>
+(function () {
+  const form = document.getElementById("playlist-pick");
+  if (!form) return;
+  const boxes = () => Array.from(form.querySelectorAll('input[type="checkbox"][name="ids"]'));
+  document.getElementById("select-all")?.addEventListener("click", () => {
+    boxes().forEach((box) => { box.checked = true; });
+  });
+  document.getElementById("deselect-all")?.addEventListener("click", () => {
+    boxes().forEach((box) => { box.checked = false; });
+  });
+})();
+</script>
+{% endblock %}

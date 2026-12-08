@@ -172,6 +172,23 @@ class RetentionDatabaseTests(unittest.TestCase):
             db.refresh(video)
             self.assertEqual(video.status, "EXPIRED")
             self.assertFalse(target.exists())
+            self.assertFalse(target.parent.exists())
+
+    def test_empty_folder_removed_but_sibling_keeps_parent(self):
+        with self.Session() as db:
+            set_common_retention_days(db, 7)
+            old, old_path = self._video(db, name="old.mp4", age_days=10)
+            young, young_path = self._video(db, name="young.mp4", age_days=1)
+
+            apply_retention(db, root=str(self.root), moment=self.moment)
+
+            db.refresh(old)
+            db.refresh(young)
+            self.assertEqual(old.status, "EXPIRED")
+            self.assertFalse(old_path.exists())
+            self.assertEqual(young.status, "COMPLETED")
+            self.assertTrue(young_path.exists())
+            self.assertTrue(young_path.parent.exists())
 
     def test_missing_file_still_expires(self):
         with self.Session() as db:
