@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from ..applog import LEVEL_INFO, LEVEL_WARN, emit
 from ..config import settings
 from ..db import SessionLocal
 from ..models import VpnProfile
@@ -56,6 +57,7 @@ class VPNManager:
                 await client.post(f"{base}/disconnect", json=body)
         except Exception as exc:
             print(f"vkget: VPN disconnect failed: {exc}", flush=True)
+            emit(LEVEL_WARN, f"VPN disconnect failed: {exc}", source="vpn")
 
     async def connect(self, profile: VpnProfile, *, holder: str = "manual") -> ConnectResult:
         try:
@@ -93,6 +95,11 @@ class VPNManager:
                 pass
             return ConnectResult(False, detail)
         print("vkget: VPN connected", flush=True)
+        emit(
+            LEVEL_INFO,
+            f"VPN connected: {profile.name} ({holder}).",
+            source="vpn",
+        )
         return ConnectResult(True, "connected")
 
     async def connect_and_probe(
