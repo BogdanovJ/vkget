@@ -351,6 +351,18 @@ a.buttonlike.small{
 
 .check input{width:auto}
 
+.pick-row{
+  cursor:pointer;
+}
+.pick-row .check{
+  padding-top:2px;
+}
+.pick-row input[type="checkbox"]{
+  width:1.15rem;
+  height:1.15rem;
+  accent-color:var(--accent);
+}
+
 footer,
 footer.build-footer{
   text-align:center;

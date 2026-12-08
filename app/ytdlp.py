@@ -109,6 +109,11 @@ _IDENTITY_QUERY_KEYS = frozenset({"album_id", "section"})
 # Bare /@handle and /video(s)/@handle (VK's current channel URLs).
 _AT_PATH_RE = re.compile(r"^/(?:(?:video|videos)/)?(@[^/]+)(?:/all)?$", re.I)
 _PLAYLIST_PATH_RE = re.compile(r"^/(?:video/)?playlist/(-?\d+_-?\d+)$", re.I)
+_SINGLE_VIDEO_PATH_RE = re.compile(
+    r"^/(?:video|clip)-?-?\d+(?:_-?\d+)?$",
+    re.I,
+)
+_CHANNEL_VIDEOS_PATH_RE = re.compile(r"^/videos?-?-?\d+", re.I)
 # Numeric screen names embed the owner id; yt-dlp's @ path needs removed
 # webpage cursor data, but playlist/<oid>_-2 still lists the channel.
 _NUMERIC_AT_RE = re.compile(
@@ -230,6 +235,84 @@ def subscription_source_key(url: str) -> str:
     if query:
         key = f"{key}?{query}"
     return key[:500]
+
+
+def is_single_video_url(url: str) -> bool:
+    """True for a direct video/clip URL, not a playlist or channel page."""
+    normalized = normalize_vk_url(url)
+    parsed = urlparse(normalized)
+    if not _vk_identity_host(parsed.hostname or ""):
+        return False
+    path = unquote(parsed.path or "")
+    if len(path) > 1:
+        path = path.rstrip("/")
+    return bool(_SINGLE_VIDEO_PATH_RE.match(path))
+
+
+def is_playlist_or_channel_url(url: str) -> bool:
+    """True for playlist, channel, or album URLs used by the one-off picker."""
+    if is_single_video_url(url):
+        return False
+    normalized = normalize_vk_url(url)
+    parsed = urlparse(normalized)
+    if not _vk_identity_host(parsed.hostname or ""):
+        return False
+    path = unquote(parsed.path or "")
+    if len(path) > 1:
+        path = path.rstrip("/")
+    if _AT_PATH_RE.match(path) or _PLAYLIST_PATH_RE.match(path):
+        return True
+    return bool(_CHANNEL_VIDEOS_PATH_RE.match(path))
+
+
+def playlist_pick_items(data: dict | None, *, source_url: str = "") -> list[dict]:
+    """Normalize flat-playlist entries for the one-off selection page."""
+    if not isinstance(data, dict):
+        return []
+    channel_fallback = channel_name_from_playlist(data, source_url=source_url)
+    items: list[dict] = []
+    seen: set[str] = set()
+    for entry in data.get("entries") or []:
+        if not isinstance(entry, dict):
+            continue
+        external_id = str(entry.get("id") or "").strip()
+        if not external_id or external_id in seen:
+            continue
+        webpage_url = (
+            entry.get("webpage_url")
+            or entry.get("url")
+            or f"https://vkvideo.ru/video{external_id}"
+        )
+        webpage_url = str(webpage_url).strip()
+        if webpage_url and not webpage_url.startswith("http"):
+            webpage_url = f"https://vkvideo.ru/video{external_id}"
+        title = title_from_entry(entry, external_id)
+        if not title:
+            raw = (
+                entry.get("title")
+                or entry.get("fulltitle")
+                or entry.get("alt_title")
+                or ""
+            )
+            title = str(raw).strip() or f"Video {external_id}"
+        channel = (
+            entry.get("channel")
+            or entry.get("uploader")
+            or channel_fallback
+            or "_single"
+        )
+        items.append(
+            {
+                "id": external_id,
+                "title": title[:1000],
+                "webpage_url": webpage_url[:1000],
+                "channel": str(channel)[:500],
+                "duration": entry.get("duration"),
+                "upload_date": entry.get("upload_date"),
+            }
+        )
+        seen.add(external_id)
+    return items
 
 
 def _host(url: str) -> str:

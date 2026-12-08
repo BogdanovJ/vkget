@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -48,6 +49,7 @@ from .queue import (
     pause_item,
     pop_queue_flash,
     promote_for_download,
+    queue_batch_front,
     queue_order,
     resume_item,
     retry_now,
@@ -97,11 +99,14 @@ from .vpn.settings import (
 from .vpn.status import list_profiles, vpn_busy_detail, vpn_dashboard_status
 from .vpn.util import format_ago
 from .ytdlp import (
+    inspect_playlist_flat,
     inspect_url,
+    is_playlist_or_channel_url,
     is_usable_channel,
     is_usable_video_title,
     label_from_url,
     normalize_vk_url,
+    playlist_pick_items,
     resolve_video_metadata,
     subscription_source_key,
     title_from_entry,
@@ -404,17 +409,90 @@ async def add_subscription(
         status_code=303,
     )
 
+def _one_off_playlist_page(request: Request, *, source_url: str, items: list[dict]):
+    return templates.TemplateResponse(
+        request=request,
+        name="one_off_playlist.html",
+        context={
+            "source_url": source_url,
+            "items": items,
+            "entries_json": json.dumps(items, ensure_ascii=False),
+            "playlist_title": label_from_url(source_url),
+        },
+    )
+
+
+def _queue_one_off_item(db: Session, item: dict) -> Video | None:
+    """Create or re-queue one one-off video. None when already downloading."""
+    external_id = str(item.get("id") or "").strip()
+    if not external_id:
+        return None
+    video_title = str(item.get("title") or "").strip() or f"Video {external_id}"
+    existing = db.scalar(
+        select(Video).where(
+            Video.source == "vk",
+            Video.external_id == external_id,
+        )
+    )
+    if existing:
+        if existing.status == "DOWNLOADING":
+            return None
+        return existing
+
+    video = Video(
+        source="vk",
+        external_id=external_id,
+        webpage_url=str(item.get("webpage_url") or "")[:1000],
+        title=video_title[:1000],
+        channel=str(item.get("channel") or "_single")[:500],
+        duration=item.get("duration"),
+        upload_date=item.get("upload_date"),
+        status="QUEUED",
+        next_attempt_at=datetime.now(),
+        queue_rank=next_queue_rank(db),
+    )
+    db.add(video)
+    db.flush()
+    return video
+
+
 @app.post("/one-off")
 async def add_one_off(
+    request: Request,
     url: str = Form(...),
     db: Session = Depends(get_db),
 ):
     normalized = normalize_vk_url(url)
 
+    if is_playlist_or_channel_url(normalized):
+        try:
+            data = await inspect_playlist_flat(normalized)
+        except Exception as exc:
+            raise HTTPException(400, str(exc))
+        items = playlist_pick_items(data, source_url=normalized)
+        if not items:
+            raise HTTPException(400, "Playlist has no videos")
+        return _one_off_playlist_page(
+            request,
+            source_url=normalized,
+            items=items,
+        )
+
     try:
         data = await inspect_url(normalized)
     except Exception as exc:
         raise HTTPException(400, str(exc))
+
+    # Some pasted "video" URLs still expand to a playlist dump.
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if isinstance(entries, list) and entries and data.get("_type") == "playlist":
+        items = playlist_pick_items(data, source_url=normalized)
+        if items:
+            return _one_off_playlist_page(
+                request,
+                source_url=normalized,
+                items=items,
+            )
 
     external_id = str(data.get("id") or "")
     if not external_id:
@@ -462,6 +540,59 @@ async def add_one_off(
     retry_now(db, video)
     set_queue_flash(db, f"Queued: {video.display_title()}")
 
+    return RedirectResponse("/queue", status_code=303)
+
+
+@app.post("/one-off/confirm")
+async def confirm_one_off_playlist(
+    source_url: str = Form(...),
+    entries_json: str = Form(...),
+    ids: list[str] = Form(default=[]),
+    db: Session = Depends(get_db),
+):
+    selected = {str(value).strip() for value in ids if str(value).strip()}
+    if not selected:
+        raise HTTPException(400, "Select at least one video")
+
+    try:
+        payload = json.loads(entries_json)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(400, "Invalid playlist payload") from exc
+    if not isinstance(payload, list):
+        raise HTTPException(400, "Invalid playlist payload")
+
+    by_id = {}
+    for entry in payload:
+        if not isinstance(entry, dict):
+            continue
+        external_id = str(entry.get("id") or "").strip()
+        if external_id and external_id in selected and external_id not in by_id:
+            by_id[external_id] = entry
+
+    ordered = [by_id[item_id] for item_id in ids if item_id in by_id]
+    if not ordered:
+        raise HTTPException(400, "Select at least one video")
+
+    ready: list[Video] = []
+    skipped_downloading = 0
+    for item in ordered:
+        video = _queue_one_off_item(db, item)
+        if video is None:
+            skipped_downloading += 1
+            continue
+        ready.append(video)
+
+    db.commit()
+    queued = queue_batch_front(db, ready)
+    if queued == 1:
+        message = f"Queued: {ready[0].display_title()}"
+    elif queued > 1:
+        message = f"Queued {queued} videos from playlist"
+    else:
+        message = "Nothing queued"
+    if skipped_downloading:
+        message = f"{message} · {skipped_downloading} already downloading"
+    set_queue_flash(db, message)
     return RedirectResponse("/queue", status_code=303)
 
 @app.get("/subscriptions/{sub_id}", response_class=HTMLResponse)

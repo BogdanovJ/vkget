@@ -271,6 +271,49 @@ class UrlConversionTests(unittest.TestCase):
         self.assertEqual(scan_url_candidates(url), [url])
         self.assertEqual(download_url_candidates(url), [url])
 
+    def test_single_video_vs_playlist_url_detection(self):
+        from app.ytdlp import is_playlist_or_channel_url, is_single_video_url
+
+        self.assertTrue(is_single_video_url("https://vkvideo.ru/video-220754053_456246718"))
+        self.assertTrue(is_single_video_url("https://vk.com/video1"))
+        self.assertFalse(is_single_video_url("https://vkvideo.ru/playlist/-1_2"))
+        self.assertFalse(is_single_video_url("https://vk.com/@shows"))
+
+        self.assertTrue(is_playlist_or_channel_url("https://vkvideo.ru/playlist/-1_2"))
+        self.assertTrue(is_playlist_or_channel_url("https://vk.com/@club228141077"))
+        self.assertTrue(is_playlist_or_channel_url("https://vk.com/videos-1?section=album_7"))
+        self.assertFalse(is_playlist_or_channel_url("https://vkvideo.ru/video-1_2"))
+        self.assertFalse(is_playlist_or_channel_url("https://example.com/playlist/1"))
+
+    def test_playlist_pick_items_skips_incomplete(self):
+        from app.ytdlp import playlist_pick_items
+
+        items = playlist_pick_items(
+            {
+                "channel": "Talks",
+                "entries": [
+                    None,
+                    {"id": "", "title": "Nope"},
+                    {
+                        "id": "-1_1",
+                        "title": "Keep me",
+                        "webpage_url": "https://vkvideo.ru/video-1_1",
+                    },
+                    {
+                        "id": "-1_1",
+                        "title": "Duplicate",
+                        "webpage_url": "https://vkvideo.ru/video-1_1",
+                    },
+                    {"id": "-1_2", "url": "video-1_2", "title": "Relative"},
+                ],
+            },
+            source_url="https://vkvideo.ru/playlist/-1_2",
+        )
+        self.assertEqual([item["id"] for item in items], ["-1_1", "-1_2"])
+        self.assertEqual(items[0]["title"], "Keep me")
+        self.assertEqual(items[1]["webpage_url"], "https://vkvideo.ru/video-1_2")
+        self.assertEqual(items[1]["channel"], "Talks")
+
 
 class BotProtectionAndCookieTests(unittest.TestCase):
     def test_challenge_errors_are_detected(self):
