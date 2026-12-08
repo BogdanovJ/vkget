@@ -185,6 +185,16 @@ class AppState(Base):
     value: Mapped[str] = mapped_column(Text, default="")
 
 
+class LogEvent(Base):
+    __tablename__ = "log_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    level: Mapped[str] = mapped_column(String(16), default="INFO", index=True)
+    source: Mapped[str] = mapped_column(String(64), default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+
+
 class VpnProfile(Base):
     __tablename__ = "vpn_profiles"
 

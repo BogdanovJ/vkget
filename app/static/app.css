@@ -363,6 +363,18 @@ a.buttonlike.small{
   accent-color:var(--accent);
 }
 
+.log-row strong{
+  font-weight:700;
+}
+.log-level{
+  letter-spacing:1px;
+  font-size:10px;
+}
+.log-level-debug{opacity:.55}
+.log-level-info{color:var(--accent)}
+.log-level-warn{color:#e0b35a}
+.log-level-error{color:#e07a7a}
+
 footer,
 footer.build-footer{
   text-align:center;

@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 
+from .applog import LEVEL_DEBUG, LEVEL_ERROR, LEVEL_INFO, LEVEL_WARN, download_line, emit
 from .config import settings
 from .db import SessionLocal, reset_pool
 from .filters import rejection_reason
@@ -447,7 +448,13 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
             return
         if not sub.enabled:
             sub.last_scan_result = "SKIPPED · DISABLED"
+            skipped_title = sub.display_title()
             db.commit()
+            emit(
+                LEVEL_DEBUG,
+                f"Scan skipped (disabled): {skipped_title}",
+                source="scan",
+            )
             return
         source_url = sub.source_url
 
@@ -467,7 +474,13 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
                     now(),
                     scan_days=sub.scan_days,
                 )
+                failed_title = sub.display_title()
                 db.commit()
+                emit(
+                    LEVEL_ERROR,
+                    f"Scan failed: {failed_title} — {short}",
+                    source="scan",
+                )
         return
 
     entries = data.get("entries") or []
@@ -672,7 +685,13 @@ async def _scan_subscription(subscription_id: int, initial: bool = False):
         sub.last_error = None
         sub.last_scan_result = result
         sub.next_scan_at = next_at
+        done_title = sub.display_title()
         db.commit()
+        emit(
+            LEVEL_INFO,
+            f"Scan: {done_title} — {result}",
+            source="scan",
+        )
 
 def _needs_metadata_inspect(job: Video) -> bool:
     return (
@@ -854,6 +873,11 @@ async def run_one_download() -> bool:
                     ]
                 )
             )
+            emit(
+                LEVEL_WARN,
+                f"Downloads paused — storage unavailable until ~{until:%Y-%m-%d %H:%M}.",
+                source="download",
+            )
             return False
 
         video_id = job.id
@@ -940,6 +964,12 @@ async def run_one_download() -> bool:
                 external_id=external_id,
             )
         )
+        emit(
+            LEVEL_INFO,
+            download_line(ok=True, title=notice_title, channel=channel)
+            + " (already on disk)",
+            source="download",
+        )
         return True
 
     with SessionLocal() as db:
@@ -968,16 +998,27 @@ async def run_one_download() -> bool:
                 job.next_attempt_at = retry_at
                 db.commit()
 
+        fail_detail = friendly_failure(exc)
         await notify(
             format_video_notice(
                 ok=False,
                 title=notice_title,
                 channel=channel,
                 page_url=url,
-                detail=friendly_failure(exc),
+                detail=fail_detail,
                 retry_at=retry_at,
                 external_id=external_id,
             )
+        )
+        emit(
+            LEVEL_ERROR,
+            download_line(
+                ok=False,
+                title=notice_title,
+                channel=channel,
+                detail=fail_detail,
+            ),
+            source="download",
         )
         return True
 
@@ -1018,6 +1059,11 @@ async def run_one_download() -> bool:
                     external_id=external_id,
                 )
             )
+            emit(
+                LEVEL_INFO,
+                download_line(ok=True, title=notice_title, channel=channel),
+                source="download",
+            )
             return True
 
         kind = classify_error(log or "")
@@ -1051,6 +1097,16 @@ async def run_one_download() -> bool:
                 retry_at=retry_at,
                 external_id=external_id,
             )
+        )
+        emit(
+            LEVEL_ERROR,
+            download_line(
+                ok=False,
+                title=notice_title,
+                channel=channel,
+                detail=detail,
+            ),
+            source="download",
         )
     return True
 
@@ -1113,6 +1169,12 @@ async def sweep_orphan_partials() -> list[str]:
             "vkget: removed leftover partial downloads: "
             + ", ".join(os.path.basename(item) for item in removed),
             flush=True,
+        )
+        emit(
+            LEVEL_DEBUG,
+            f"Removed {len(removed)} leftover partial download"
+            f"{'' if len(removed) == 1 else 's'}.",
+            source="housekeeping",
         )
     return removed
 
@@ -1214,17 +1276,26 @@ async def scheduler_loop():
                 await resolve_placeholder_titles(limit=5)
             await sweep_orphan_partials()
             with SessionLocal() as db:
-                apply_retention(db)
+                expired = apply_retention(db)
+            if expired:
+                emit(
+                    LEVEL_INFO,
+                    f"Retention expired {expired} file"
+                    f"{'' if expired == 1 else 's'}.",
+                    source="housekeeping",
+                )
             delay = SCHEDULER_SLEEP_SECONDS
 
         except DB_ERRORS as exc:
             print("scheduler database error:", exc, flush=True)
+            emit(LEVEL_ERROR, f"Scheduler database error: {exc}", source="scheduler")
             reset_pool()
             await asyncio.sleep(delay)
             delay = min(delay * 2, DB_BACKOFF_MAX_SECONDS)
             continue
         except Exception as exc:
             print("scheduler error:", exc, flush=True)
+            emit(LEVEL_ERROR, f"Scheduler error: {exc}", source="scheduler")
             delay = SCHEDULER_SLEEP_SECONDS
 
         await asyncio.sleep(SCHEDULER_SLEEP_SECONDS)

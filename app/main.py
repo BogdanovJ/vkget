@@ -26,6 +26,15 @@ from .models import (
     shown_channel,
     status_label,
 )
+from .applog import (
+    LEVEL_INFO,
+    clear_events,
+    emit,
+    event_payload,
+    list_events,
+    min_level_for_filter,
+    parse_filter_mode,
+)
 from .catalogue import (
     catalogue_page,
     get_catalogue_per_page,
@@ -515,7 +524,9 @@ async def add_one_off(
             set_queue_flash(db, f"Already downloading: {notice_title}")
             return RedirectResponse("/queue", status_code=303)
         retry_now(db, existing)
-        set_queue_flash(db, f"Queued: {existing.display_title() or notice_title}")
+        notice = f"Queued: {existing.display_title() or notice_title}"
+        set_queue_flash(db, notice)
+        emit(LEVEL_INFO, notice, source="queue")
         return RedirectResponse("/queue", status_code=303)
 
     video = Video(
@@ -538,7 +549,9 @@ async def add_one_off(
     db.add(video)
     db.commit()
     retry_now(db, video)
-    set_queue_flash(db, f"Queued: {video.display_title()}")
+    notice = f"Queued: {video.display_title()}"
+    set_queue_flash(db, notice)
+    emit(LEVEL_INFO, notice, source="queue")
 
     return RedirectResponse("/queue", status_code=303)
 
@@ -593,6 +606,7 @@ async def confirm_one_off_playlist(
     if skipped_downloading:
         message = f"{message} · {skipped_downloading} already downloading"
     set_queue_flash(db, message)
+    emit(LEVEL_INFO, message, source="queue")
     return RedirectResponse("/queue", status_code=303)
 
 @app.get("/subscriptions/{sub_id}", response_class=HTMLResponse)
@@ -903,11 +917,14 @@ async def queue_retry_now(video_id: int, db: Session = Depends(get_db)):
     if outcome is None:
         set_queue_flash(db, _queue_refusal(video, downloading="Already downloading"))
     elif outcome == "now":
-        title = video.display_title()
-        set_queue_flash(db, f"Starting: {title}")
+        notice = f"Starting: {video.display_title()}"
+        set_queue_flash(db, notice)
+        emit(LEVEL_INFO, notice, source="queue")
         asyncio.create_task(run_one_download())
     else:
-        set_queue_flash(db, f"Next: {video.display_title()}")
+        notice = f"Next: {video.display_title()}"
+        set_queue_flash(db, notice)
+        emit(LEVEL_INFO, notice, source="queue")
     return RedirectResponse("/queue", status_code=303)
 
 
@@ -960,6 +977,46 @@ def system_check_now(db: Session = Depends(get_db)):
 @app.get("/api/system")
 def api_system(db: Session = Depends(get_db)):
     return load_selfcheck(db, cached_only=True)
+
+
+@app.get("/logs", response_class=HTMLResponse)
+def logs_page(
+    request: Request,
+    level: str | None = None,
+    db: Session = Depends(get_db),
+):
+    mode = parse_filter_mode(level)
+    events = list_events(db, min_level=min_level_for_filter(mode))
+    return templates.TemplateResponse(
+        request=request,
+        name="logs.html",
+        context={
+            "events": events,
+            "level": mode,
+            "level_options": [
+                ("debug", "DEBUG"),
+                ("info", "INFO"),
+                ("warnings", "WARNINGS"),
+            ],
+        },
+    )
+
+
+@app.get("/api/logs")
+def api_logs(level: str | None = None, db: Session = Depends(get_db)):
+    mode = parse_filter_mode(level)
+    events = list_events(db, min_level=min_level_for_filter(mode))
+    return {
+        "level": mode,
+        "events": [event_payload(row) for row in events],
+    }
+
+
+@app.post("/logs/clear")
+def logs_clear(level: str = Form("info"), db: Session = Depends(get_db)):
+    clear_events(db)
+    mode = parse_filter_mode(level)
+    return RedirectResponse(f"/logs?level={mode}", status_code=303)
 
 def _form_bool(value: str | None) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}

@@ -1348,6 +1348,12 @@ async def _flaresolverr_solution(url: str) -> dict:
     if not cookies:
         raise RuntimeError("FlareSolverr returned no cookies")
     print(f"vkget: FlareSolverr cookies for {url}", flush=True)
+    try:
+        from .applog import LEVEL_DEBUG, emit
+
+        emit(LEVEL_DEBUG, f"FlareSolverr cookies fetched for {url}.", source="ytdlp")
+    except Exception:
+        pass
     return solution
 
 

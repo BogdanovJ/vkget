@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}LOGS · VKGET{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <div class="eyebrow">ACTIVITY</div>
+    <h1>LOGS</h1>
+  </div>
+  <span class="badge">{{ events|length }} SHOWN</span>
+</section>
+
+<section class="panel">
+  <form method="get" action="/logs" class="catalogue-toolbar" id="logs-controls">
+    <label class="per-page-form">
+      LEVEL
+      <select name="level" id="logs-level" onchange="this.form.submit()">
+        {% for value, label in level_options %}
+        <option value="{{ value }}"{% if level == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="logs-auto-refresh" checked>
+      AUTO REFRESH
+    </label>
+  </form>
+
+  <form method="post" action="/logs/clear" class="catalogue-toolbar">
+    <input type="hidden" name="level" value="{{ level }}">
+    <button class="danger small" type="submit">CLEAR LOGS</button>
+  </form>
+
+  <div id="logs-list">
+    {% for row in events %}
+    <div class="row log-row" data-log-id="{{ row.id }}">
+      <span>
+        <strong>{{ row.message }}</strong>
+        <small>
+          {{ row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "" }}
+          {% if row.source %} · {{ row.source }}{% endif %}
+        </small>
+      </span>
+      <em class="status log-level log-level-{{ row.level|lower }}">{{ row.level }}</em>
+    </div>
+    {% else %}
+    <p class="muted" id="logs-empty">NO ACTIVITY YET.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<script>
+(function () {
+  const list = document.getElementById("logs-list");
+  const levelSelect = document.getElementById("logs-level");
+  const autoBox = document.getElementById("logs-auto-refresh");
+  if (!list || !levelSelect || !autoBox) return;
+
+  function escapeHtml(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function render(events) {
+    if (!events.length) {
+      list.innerHTML = '<p class="muted" id="logs-empty">NO ACTIVITY YET.</p>';
+      return;
+    }
+    list.innerHTML = events.map(function (row) {
+      const source = row.source ? " · " + escapeHtml(row.source) : "";
+      const level = escapeHtml(row.level || "INFO");
+      return (
+        '<div class="row log-row" data-log-id="' + escapeHtml(row.id) + '">' +
+          "<span>" +
+            "<strong>" + escapeHtml(row.message) + "</strong>" +
+            "<small>" + escapeHtml(row.created_at) + source + "</small>" +
+          "</span>" +
+          '<em class="status log-level log-level-' + level.toLowerCase() + '">' + level + "</em>" +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  async function refreshLogs() {
+    if (!autoBox.checked) {
+      window.setTimeout(refreshLogs, 4000);
+      return;
+    }
+    try {
+      const response = await fetch(
+        "/api/logs?level=" + encodeURIComponent(levelSelect.value || "info"),
+        { headers: { Accept: "application/json" } }
+      );
+      if (response.ok) {
+        const data = await response.json();
+        render(data.events || []);
+      }
+    } catch (_err) {
+      /* keep polling */
+    }
+    window.setTimeout(refreshLogs, 4000);
+  }
+
+  window.setTimeout(refreshLogs, 4000);
+})();
+</script>
+{% endblock %}
