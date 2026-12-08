@@ -92,15 +92,44 @@ class BuildInfoTests(unittest.TestCase):
         ), patch("app.buildinfo.httpx.Client", FakeClient):
             self.assertEqual(gateway_git_sha(force=True), "bbbbbbb")
 
-    def test_base_footer_shows_version_line(self):
+    def test_base_footer_collapses_matching_shas(self):
         fake_footer = {"app_sha": "7a03596", "gateway_sha": "7a03596"}
         with patch.dict(templates.env.globals, {"get_footer": lambda: fake_footer}):
             html = templates.env.get_template("base.html").render()
-        self.assertIn("vkget 7a03596 · vpn-gateway 7a03596", html)
+        self.assertIn("7a03596", html)
+        self.assertNotIn("vkget 7a03596 · vpn-gateway 7a03596", html)
+        self.assertNotIn("vpn-gateway", html)
         self.assertNotIn("yt-dlp", html)
         self.assertNotIn("built ", html)
         self.assertNotIn("≤720P", html)
         self.assertNotIn("ONE DOWNLOAD AT A TIME", html)
+
+    def test_base_footer_shows_both_when_shas_differ(self):
+        fake_footer = {"app_sha": "2278b68", "gateway_sha": "28a58c0"}
+        with patch.dict(templates.env.globals, {"get_footer": lambda: fake_footer}):
+            html = templates.env.get_template("base.html").render()
+        self.assertIn("vkget 2278b68 · vpn-gateway 28a58c0", html)
+
+    def test_base_template_has_working_overlay(self):
+        with patch("app.buildinfo.gateway_git_sha", return_value=""):
+            html = templates.env.get_template("base.html").render()
+        self.assertIn('id="think"', html)
+        self.assertIn("WORKING", html)
+        self.assertIn('method !== "post"', html)
+
+    def test_publish_stamps_each_image_with_its_own_commit(self):
+        from pathlib import Path
+
+        source = (
+            Path(__file__).resolve().parents[1] / ".github" / "workflows" / "publish.yml"
+        ).read_text()
+        self.assertIn("fetch-depth: 0", source)
+        self.assertIn("id: module-sha", source)
+        self.assertIn("git log -1 --format=%H -- Dockerfile requirements.txt app", source)
+        self.assertIn("git log -1 --format=%H -- vpn-gateway", source)
+        self.assertIn("VKGET_GIT_SHA=${{ steps.module-sha.outputs.app }}", source)
+        self.assertIn("VKGET_GIT_SHA=${{ steps.module-sha.outputs.gateway }}", source)
+        self.assertNotIn("VKGET_GIT_SHA=${{ github.sha }}", source)
 
 
 class GatewayStatusShaTests(unittest.TestCase):

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+from collections import OrderedDict
 
 import shutil
 import tempfile
@@ -287,14 +288,11 @@ def playlist_pick_items(data: dict | None, *, source_url: str = "") -> list[dict
         if webpage_url and not webpage_url.startswith("http"):
             webpage_url = f"https://vkvideo.ru/video{external_id}"
         title = title_from_entry(entry, external_id)
-        if not title:
-            raw = (
-                entry.get("title")
-                or entry.get("fulltitle")
-                or entry.get("alt_title")
-                or ""
-            )
-            title = str(raw).strip() or f"Video {external_id}"
+        pending = not is_usable_video_title(title, external_id)
+        if pending:
+            # Flat playlists often put the video id in `title`. Keep a
+            # placeholder so the picker can fill a real name later.
+            title = f"Video {external_id}"
         channel = (
             entry.get("channel")
             or entry.get("uploader")
@@ -305,6 +303,7 @@ def playlist_pick_items(data: dict | None, *, source_url: str = "") -> list[dict
             {
                 "id": external_id,
                 "title": title[:1000],
+                "pending": pending,
                 "webpage_url": webpage_url[:1000],
                 "channel": str(channel)[:500],
                 "duration": entry.get("duration"),
@@ -313,6 +312,104 @@ def playlist_pick_items(data: dict | None, *, source_url: str = "") -> list[dict
         )
         seen.add(external_id)
     return items
+
+
+_TITLE_CACHE_LIMIT = 500
+_PICK_TITLE_BATCH = 4
+_title_cache: OrderedDict[str, str] = OrderedDict()
+_title_inflight: set[str] = set()
+_title_lock = asyncio.Lock()
+
+
+def clear_pick_title_cache() -> None:
+    _title_cache.clear()
+    _title_inflight.clear()
+
+
+def _remember_pick_title(external_id: str, title: str) -> None:
+    _title_cache[external_id] = title
+    _title_cache.move_to_end(external_id)
+    while len(_title_cache) > _TITLE_CACHE_LIMIT:
+        _title_cache.popitem(last=False)
+
+
+async def _resolve_one_pick_title(url: str, external_id: str) -> str:
+    page = await fetch_page_title(url, external_id)
+    if is_usable_video_title(page, external_id):
+        return page.strip()
+    resolved = await resolve_video_title(url, "", external_id)
+    if is_usable_video_title(resolved, external_id):
+        return resolved.strip()
+    return ""
+
+
+async def _store_pick_title(item: dict) -> None:
+    external_id = item["id"]
+    url = item["webpage_url"] or f"https://vkvideo.ru/video{external_id}"
+    title = ""
+    try:
+        title = await _resolve_one_pick_title(url, external_id)
+    except Exception:
+        title = ""
+    async with _title_lock:
+        _remember_pick_title(external_id, title)
+        _title_inflight.discard(external_id)
+
+
+async def resolve_pick_titles(items: list, *, limit: int = _PICK_TITLE_BATCH) -> dict:
+    """Fill a few playlist-picker names per call. Known ids come from memory."""
+    cleaned: list[dict] = []
+    for raw in items or []:
+        if not isinstance(raw, dict):
+            continue
+        external_id = str(raw.get("id") or "").strip()
+        if not external_id:
+            continue
+        cleaned.append(
+            {
+                "id": external_id,
+                "webpage_url": str(raw.get("webpage_url") or "").strip(),
+                "title": str(raw.get("title") or "").strip(),
+            }
+        )
+
+    todo: list[dict] = []
+    async with _title_lock:
+        for item in cleaned:
+            external_id = item["id"]
+            if external_id in _title_cache or external_id in _title_inflight:
+                continue
+            if is_usable_video_title(item["title"], external_id):
+                _remember_pick_title(external_id, item["title"])
+                continue
+            if len(todo) >= limit:
+                continue
+            _title_inflight.add(external_id)
+            todo.append(item)
+
+    if todo:
+        await asyncio.gather(*(_store_pick_title(item) for item in todo))
+
+    videos: list[dict] = []
+    pending = 0
+    async with _title_lock:
+        for item in cleaned:
+            external_id = item["id"]
+            placeholder = item["title"] or f"Video {external_id}"
+            if external_id not in _title_cache:
+                pending += 1
+                videos.append(
+                    {"id": external_id, "title": placeholder, "pending": True}
+                )
+                continue
+            stored = _title_cache[external_id]
+            if is_usable_video_title(stored, external_id):
+                videos.append({"id": external_id, "title": stored, "pending": False})
+            else:
+                videos.append(
+                    {"id": external_id, "title": placeholder, "pending": False}
+                )
+    return {"ok": True, "pending": pending, "videos": videos}
 
 
 def _host(url: str) -> str:

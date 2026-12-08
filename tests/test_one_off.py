@@ -271,5 +271,135 @@ class OneOffQueueTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pop_queue_flash(db), "Queued 2 videos from playlist")
 
 
+class OneOffTitleTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from app.ytdlp import clear_pick_title_cache
+
+        clear_pick_title_cache()
+
+    async def test_titles_endpoint_fills_and_caches(self):
+        from app.main import api_one_off_titles
+
+        calls: list[str] = []
+
+        async def fake_page(url, external_id=""):
+            calls.append(external_id)
+            return "Evening lecture"
+
+        item = {
+            "id": "-1_9",
+            "webpage_url": "https://vkvideo.ru/video-1_9",
+            "title": "Video -1_9",
+        }
+        with patch("app.ytdlp.fetch_page_title", fake_page):
+            first = await api_one_off_titles({"items": [item]})
+            second = await api_one_off_titles({"items": [item]})
+
+        self.assertEqual(first["pending"], 0)
+        self.assertEqual(first["videos"][0]["title"], "Evening lecture")
+        self.assertFalse(first["videos"][0]["pending"])
+        self.assertEqual(second["videos"][0]["title"], "Evening lecture")
+        self.assertEqual(calls, ["-1_9"])
+
+    async def test_titles_endpoint_resolves_four_then_the_rest(self):
+        from app.main import api_one_off_titles
+
+        calls: list[str] = []
+
+        async def fake_page(url, external_id=""):
+            calls.append(external_id)
+            return f"Talk {external_id}"
+
+        items = [
+            {
+                "id": f"-1_{index}",
+                "webpage_url": f"https://vkvideo.ru/video-1_{index}",
+                "title": f"Video -1_{index}",
+            }
+            for index in range(6)
+        ]
+        with patch("app.ytdlp.fetch_page_title", fake_page):
+            first = await api_one_off_titles({"items": items})
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(first["pending"], 2)
+            second = await api_one_off_titles({"items": items})
+
+        self.assertEqual(len(calls), 6)
+        self.assertEqual(second["pending"], 0)
+        self.assertEqual(
+            [row["title"] for row in second["videos"]],
+            [f"Talk -1_{index}" for index in range(6)],
+        )
+
+    async def test_titles_endpoint_stops_after_a_miss(self):
+        from app.main import api_one_off_titles
+
+        calls: list[str] = []
+
+        async def fake_page(url, external_id=""):
+            calls.append(external_id)
+            return ""
+
+        async def fake_resolve(url, current, external_id=""):
+            calls.append(f"resolve:{external_id}")
+            return ""
+
+        item = {
+            "id": "-1_4",
+            "webpage_url": "https://vkvideo.ru/video-1_4",
+            "title": "Video -1_4",
+        }
+        with patch("app.ytdlp.fetch_page_title", fake_page), patch(
+            "app.ytdlp.resolve_video_title", fake_resolve
+        ):
+            first = await api_one_off_titles({"items": [item]})
+            second = await api_one_off_titles({"items": [item]})
+
+        self.assertFalse(first["videos"][0]["pending"])
+        self.assertEqual(first["videos"][0]["title"], "Video -1_4")
+        self.assertEqual(calls, ["-1_4", "resolve:-1_4"])
+        self.assertEqual(second["videos"][0]["title"], "Video -1_4")
+
+    def test_picker_page_shows_pending_placeholder(self):
+        from app.main import templates
+        from app.ytdlp import playlist_pick_items
+
+        items = playlist_pick_items(
+            {
+                "entries": [
+                    {
+                        "id": "-1_9",
+                        "title": "-1_9",
+                        "webpage_url": "https://vkvideo.ru/video-1_9",
+                    }
+                ]
+            }
+        )
+        with patch("app.buildinfo.gateway_git_sha", return_value=""):
+            html = templates.env.get_template("one_off_playlist.html").render(
+                source_url="https://vkvideo.ru/playlist/-1_2",
+                playlist_title="playlist",
+                items=items,
+                entries_json="[]",
+            )
+        self.assertIn("FETCHING NAMES", html)
+        self.assertIn('data-pending="1"', html)
+        self.assertIn("Video -1_9", html)
+        self.assertIn("/api/one-off/titles", html)
+
+        named = playlist_pick_items(
+            {"entries": [{"id": "-1_8", "title": "Named clip"}]}
+        )
+        with patch("app.buildinfo.gateway_git_sha", return_value=""):
+            named_html = templates.env.get_template("one_off_playlist.html").render(
+                source_url="https://vkvideo.ru/playlist/-1_2",
+                playlist_title="playlist",
+                items=named,
+                entries_json="[]",
+            )
+        self.assertNotIn("FETCHING NAMES", named_html)
+        self.assertNotIn('data-pending="1"', named_html)
+
+
 if __name__ == "__main__":
     unittest.main()

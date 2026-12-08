@@ -12,6 +12,12 @@
 <section class="panel">
   <p class="muted">{{ playlist_title }} · {{ source_url }}</p>
   <p class="muted">TICK WHAT TO QUEUE. NOTHING IS TRACKED AFTER THIS.</p>
+  {% if items|selectattr("pending")|list %}
+  <p class="fetching-names" id="titles-pending">
+    <span class="mascot compact" aria-hidden="true"><span class="mascot-sprite"></span></span>
+    <span class="fetching-label">FETCHING NAMES</span>
+  </p>
+  {% endif %}
 
   <form method="post" action="/one-off/confirm" id="playlist-pick">
     <input type="hidden" name="source_url" value="{{ source_url }}">
@@ -26,9 +32,9 @@
     </div>
 
     {% for item in items %}
-    <label class="row big catalogue pick-row">
+    <label class="row big catalogue pick-row" data-id="{{ item.id }}" data-url="{{ item.webpage_url }}"{% if item.pending %} data-pending="1"{% endif %}>
       <span>
-        <strong {% if not item.title or item.title.startswith("Video ") %}class="pending-title"{% endif %}>{{ item.title }}</strong>
+        <strong class="video-title{% if item.pending %} pending-title{% endif %}">{{ item.title }}</strong>
         <small>{% if item.channel and item.channel != "_single" %}{{ item.channel }} · {% endif %}{{ item.id }}</small>
       </span>
       <span class="check">
@@ -57,6 +63,76 @@
   document.getElementById("deselect-all")?.addEventListener("click", () => {
     boxes().forEach((box) => { box.checked = false; });
   });
+
+  const hidden = form.querySelector('input[name="entries_json"]');
+  const notice = document.getElementById("titles-pending");
+  let entries = [];
+  try {
+    entries = JSON.parse(hidden && hidden.value ? hidden.value : "[]");
+  } catch (_err) {
+    entries = [];
+  }
+  if (!Array.isArray(entries)) entries = [];
+
+  let tries = 0;
+  async function refreshTitles() {
+    const rows = Array.from(form.querySelectorAll("[data-pending='1']"));
+    if (!rows.length) {
+      if (notice) notice.remove();
+      return;
+    }
+    tries += 1;
+    const items = rows.map((row) => ({
+      id: row.dataset.id,
+      webpage_url: row.dataset.url || "",
+      title: row.querySelector(".video-title")?.textContent || "",
+    }));
+    try {
+      const response = await fetch("/api/one-off/titles", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ items }),
+      });
+      if (!response.ok) throw new Error("titles fetch failed");
+      const data = await response.json();
+      const byId = {};
+      for (const row of data.videos || []) byId[row.id] = row;
+      for (const el of rows) {
+        const row = byId[el.dataset.id];
+        if (!row || row.pending) continue;
+        const title = el.querySelector(".video-title");
+        if (title) {
+          title.textContent = row.title;
+          title.classList.remove("pending-title");
+        }
+        el.removeAttribute("data-pending");
+        const entry = entries.find((item) => item && item.id === row.id);
+        if (entry) {
+          entry.title = row.title;
+          entry.pending = false;
+        }
+      }
+      if (hidden) hidden.value = JSON.stringify(entries);
+      const still = form.querySelector("[data-pending='1']");
+      if (!still) {
+        if (notice) notice.remove();
+        return;
+      }
+    } catch (_err) {
+      /* keep polling */
+    }
+    if (tries < 80) window.setTimeout(refreshTitles, 600);
+    else {
+      const label = notice && notice.querySelector(".fetching-label");
+      if (label) label.textContent = "SOME NAMES STAYED BLANK";
+    }
+  }
+  if (form.querySelector("[data-pending='1']")) {
+    window.setTimeout(refreshTitles, 200);
+  }
 })();
 </script>
 {% endblock %}

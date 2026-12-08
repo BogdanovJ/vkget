@@ -556,3 +556,104 @@ table.data th{
   .shell{padding:20px 14px calc(88px + env(safe-area-inset-bottom))}
   h1{font-size:28px}
 }
+
+.think{
+  position:fixed;
+  inset:0;
+  z-index:40;
+  display:grid;
+  place-items:center;
+  background:rgba(16,24,32,.78);
+}
+.think[hidden]{display:none !important}
+.think-card{
+  display:grid;
+  justify-items:center;
+  gap:12px;
+  min-width:148px;
+  padding:22px 28px 18px;
+  border:2px solid var(--fg);
+  background:var(--bg);
+}
+.think-card p{
+  margin:0;
+  color:var(--accent);
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:3px;
+}
+
+.fetching-names{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:0 0 14px;
+}
+.fetching-label{
+  letter-spacing:1.5px;
+}
+
+.mascot{
+  position:relative;
+  width:64px;
+  height:68px;
+  animation:mascot-step .5s steps(2, end) infinite;
+}
+.mascot.compact{
+  width:34px;
+  height:36px;
+}
+.mascot-sprite{
+  position:absolute;
+  left:0;
+  top:0;
+  width:4px;
+  height:4px;
+  background:transparent;
+  box-shadow:
+    28px 0 #60d394, 32px 0 #60d394,
+    28px 4px #60d394, 32px 4px #60d394,
+    20px 8px #60d394, 24px 8px #60d394, 28px 8px #60d394, 32px 8px #60d394, 36px 8px #60d394, 40px 8px #60d394,
+    16px 12px #60d394, 20px 12px #60d394, 24px 12px #60d394, 28px 12px #60d394, 32px 12px #60d394, 36px 12px #60d394, 40px 12px #60d394, 44px 12px #60d394,
+    16px 16px #60d394, 20px 16px #60d394, 40px 16px #60d394, 44px 16px #60d394,
+    24px 16px #101820, 28px 16px #101820, 32px 16px #101820, 36px 16px #101820,
+    20px 20px #e8e6d9, 24px 20px #e8e6d9, 28px 20px #e8e6d9, 32px 20px #e8e6d9, 36px 20px #e8e6d9, 40px 20px #e8e6d9,
+    16px 24px #60d394, 20px 24px #60d394, 24px 24px #60d394, 28px 24px #60d394, 32px 24px #60d394, 36px 24px #60d394, 40px 24px #60d394, 44px 24px #60d394,
+    20px 28px #60d394, 24px 28px #60d394, 28px 28px #60d394, 32px 28px #60d394, 36px 28px #60d394, 40px 28px #60d394,
+    24px 32px #60d394, 28px 32px #60d394, 32px 32px #60d394, 36px 32px #60d394,
+    12px 36px #60d394, 16px 36px #60d394, 20px 36px #60d394, 24px 36px #60d394, 28px 36px #60d394, 32px 36px #60d394, 36px 36px #60d394, 40px 36px #60d394, 44px 36px #60d394, 48px 36px #60d394,
+    12px 40px #60d394, 16px 40px #60d394, 20px 40px #60d394, 40px 40px #60d394, 44px 40px #60d394, 48px 40px #60d394,
+    24px 40px #e8e6d9, 36px 40px #e8e6d9,
+    28px 40px #101820, 32px 40px #101820,
+    12px 44px #60d394, 16px 44px #60d394, 20px 44px #60d394, 24px 44px #60d394, 28px 44px #60d394, 32px 44px #60d394, 36px 44px #60d394, 40px 44px #60d394, 44px 44px #60d394, 48px 44px #60d394,
+    16px 48px #60d394, 20px 48px #60d394, 24px 48px #60d394, 28px 48px #60d394, 32px 48px #60d394, 36px 48px #60d394, 40px 48px #60d394, 44px 48px #60d394,
+    16px 52px #60d394, 20px 52px #60d394, 40px 52px #60d394, 44px 52px #60d394,
+    12px 56px #60d394, 16px 56px #60d394, 20px 56px #60d394, 40px 56px #60d394, 44px 56px #60d394, 48px 56px #60d394;
+}
+.mascot-sprite::after{
+  content:"";
+  position:absolute;
+  left:20px;
+  top:20px;
+  width:24px;
+  height:4px;
+  background:#101820;
+  opacity:0;
+  animation:mascot-blink 1.6s steps(1, end) infinite;
+}
+.mascot.compact .mascot-sprite{
+  transform:scale(.5);
+  transform-origin:top left;
+}
+@keyframes mascot-step{
+  from{transform:translateY(0)}
+  to{transform:translateY(-4px)}
+}
+@keyframes mascot-blink{
+  0%, 72%{opacity:0}
+  78%, 88%{opacity:1}
+  100%{opacity:0}
+}
+@media (prefers-reduced-motion: reduce){
+  .mascot,.mascot-sprite::after{animation:none}
+}

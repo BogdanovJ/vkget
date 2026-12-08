@@ -311,8 +311,30 @@ class UrlConversionTests(unittest.TestCase):
         )
         self.assertEqual([item["id"] for item in items], ["-1_1", "-1_2"])
         self.assertEqual(items[0]["title"], "Keep me")
+        self.assertFalse(items[0]["pending"])
         self.assertEqual(items[1]["webpage_url"], "https://vkvideo.ru/video-1_2")
         self.assertEqual(items[1]["channel"], "Talks")
+
+    def test_playlist_pick_items_hides_id_only_titles(self):
+        from app.ytdlp import playlist_pick_items
+
+        items = playlist_pick_items(
+            {
+                "entries": [
+                    {
+                        "id": "-1_9",
+                        "title": "-1_9",
+                        "webpage_url": "https://vkvideo.ru/video-1_9",
+                    },
+                    {"id": "-1_8", "title": "Named clip"},
+                ]
+            }
+        )
+        self.assertEqual(items[0]["title"], "Video -1_9")
+        self.assertTrue(items[0]["pending"])
+        self.assertNotEqual(items[0]["title"], "-1_9")
+        self.assertEqual(items[1]["title"], "Named clip")
+        self.assertFalse(items[1]["pending"])
 
 
 class BotProtectionAndCookieTests(unittest.TestCase):
