@@ -383,6 +383,7 @@ class OneOffTitleTests(unittest.IsolatedAsyncioTestCase):
                 entries_json="[]",
             )
         self.assertIn("FETCHING NAMES", html)
+        self.assertIn('class="loader loader-compact"', html)
         self.assertIn('data-pending="1"', html)
         self.assertIn("Video -1_9", html)
         self.assertIn("/api/one-off/titles", html)

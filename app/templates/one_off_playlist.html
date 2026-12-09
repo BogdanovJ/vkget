@@ -14,7 +14,7 @@
   <p class="muted">TICK WHAT TO QUEUE. NOTHING IS TRACKED AFTER THIS.</p>
   {% if items|selectattr("pending")|list %}
   <p class="fetching-names" id="titles-pending">
-    <span class="mascot compact" aria-hidden="true"><span class="mascot-sprite"></span></span>
+    {% with compact=true %}{% include "loader.html" %}{% endwith %}
     <span class="fetching-label">FETCHING NAMES</span>
   </p>
   {% endif %}
