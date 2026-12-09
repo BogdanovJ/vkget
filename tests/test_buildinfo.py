@@ -115,6 +115,9 @@ class BuildInfoTests(unittest.TestCase):
             html = templates.env.get_template("base.html").render()
         self.assertIn('id="think"', html)
         self.assertIn("WORKING", html)
+        self.assertIn('class="loader"', html)
+        self.assertIn("box5532", html)
+        self.assertNotIn("mascot-sprite", html)
         self.assertIn('method !== "post"', html)
 
     def test_publish_stamps_each_image_with_its_own_commit(self):

@@ -593,67 +593,158 @@ table.data th{
   letter-spacing:1.5px;
 }
 
-.mascot{
-  position:relative;
-  width:64px;
-  height:68px;
-  animation:mascot-step .5s steps(2, end) infinite;
+.loader-slot{
+  width:72px;
+  height:72px;
+  display:grid;
+  place-items:center;
 }
-.mascot.compact{
-  width:34px;
+.loader-slot.is-compact{
+  width:28px;
+  height:28px;
+  flex:0 0 auto;
+}
+.loader{
+  width:36px;
   height:36px;
+  color:var(--accent);
+  display:block;
+  transform:scale(2);
+  transform-origin:center;
 }
-.mascot-sprite{
-  position:absolute;
-  left:0;
-  top:0;
-  width:4px;
-  height:4px;
-  background:transparent;
-  box-shadow:
-    28px 0 #60d394, 32px 0 #60d394,
-    28px 4px #60d394, 32px 4px #60d394,
-    20px 8px #60d394, 24px 8px #60d394, 28px 8px #60d394, 32px 8px #60d394, 36px 8px #60d394, 40px 8px #60d394,
-    16px 12px #60d394, 20px 12px #60d394, 24px 12px #60d394, 28px 12px #60d394, 32px 12px #60d394, 36px 12px #60d394, 40px 12px #60d394, 44px 12px #60d394,
-    16px 16px #60d394, 20px 16px #60d394, 40px 16px #60d394, 44px 16px #60d394,
-    24px 16px #101820, 28px 16px #101820, 32px 16px #101820, 36px 16px #101820,
-    20px 20px #e8e6d9, 24px 20px #e8e6d9, 28px 20px #e8e6d9, 32px 20px #e8e6d9, 36px 20px #e8e6d9, 40px 20px #e8e6d9,
-    16px 24px #60d394, 20px 24px #60d394, 24px 24px #60d394, 28px 24px #60d394, 32px 24px #60d394, 36px 24px #60d394, 40px 24px #60d394, 44px 24px #60d394,
-    20px 28px #60d394, 24px 28px #60d394, 28px 28px #60d394, 32px 28px #60d394, 36px 28px #60d394, 40px 28px #60d394,
-    24px 32px #60d394, 28px 32px #60d394, 32px 32px #60d394, 36px 32px #60d394,
-    12px 36px #60d394, 16px 36px #60d394, 20px 36px #60d394, 24px 36px #60d394, 28px 36px #60d394, 32px 36px #60d394, 36px 36px #60d394, 40px 36px #60d394, 44px 36px #60d394, 48px 36px #60d394,
-    12px 40px #60d394, 16px 40px #60d394, 20px 40px #60d394, 40px 40px #60d394, 44px 40px #60d394, 48px 40px #60d394,
-    24px 40px #e8e6d9, 36px 40px #e8e6d9,
-    28px 40px #101820, 32px 40px #101820,
-    12px 44px #60d394, 16px 44px #60d394, 20px 44px #60d394, 24px 44px #60d394, 28px 44px #60d394, 32px 44px #60d394, 36px 44px #60d394, 40px 44px #60d394, 44px 44px #60d394, 48px 44px #60d394,
-    16px 48px #60d394, 20px 48px #60d394, 24px 48px #60d394, 28px 48px #60d394, 32px 48px #60d394, 36px 48px #60d394, 40px 48px #60d394, 44px 48px #60d394,
-    16px 52px #60d394, 20px 52px #60d394, 40px 52px #60d394, 44px 52px #60d394,
-    12px 56px #60d394, 16px 56px #60d394, 20px 56px #60d394, 40px 56px #60d394, 44px 56px #60d394, 48px 56px #60d394;
+.loader.loader-compact{
+  transform:scale(.78);
 }
-.mascot-sprite::after{
-  content:"";
-  position:absolute;
-  left:20px;
-  top:20px;
-  width:24px;
-  height:4px;
-  background:#101820;
-  opacity:0;
-  animation:mascot-blink 1.6s steps(1, end) infinite;
+.loader .box5532{
+  fill:currentColor;
+  transform-origin:50% 50%;
 }
-.mascot.compact .mascot-sprite{
-  transform:scale(.5);
-  transform-origin:top left;
+.loader .box5532:nth-child(1){animation:box5532-1 4s infinite}
+.loader .box5532:nth-child(2){animation:box5532-2 4s infinite}
+.loader .box5532:nth-child(3){animation:box5532-3 4s infinite}
+.loader .box5532:nth-child(4){animation:box5532-4 4s infinite}
+.loader .box5532:nth-child(5){animation:box5532-5 4s infinite}
+.loader .box5532:nth-child(6){animation:box5532-6 4s infinite}
+.loader .box5532:nth-child(7){animation:box5532-7 4s infinite}
+.loader .box5532:nth-child(8){animation:box5532-8 4s infinite}
+.loader .box5532:nth-child(9){animation:box5532-9 4s infinite}
+@keyframes box5532-1{
+  9.090909%{transform:translate(-12px,0)}
+  18.181818%{transform:translate(0,0)}
+  27.272727%{transform:translate(0,0)}
+  36.363636%{transform:translate(12px,0)}
+  45.454545%{transform:translate(12px,12px)}
+  54.545455%{transform:translate(12px,12px)}
+  63.636364%{transform:translate(12px,12px)}
+  72.727273%{transform:translate(12px,0)}
+  81.818182%{transform:translate(0,0)}
+  90.909091%{transform:translate(-12px,0)}
+  100%{transform:translate(0,0)}
 }
-@keyframes mascot-step{
-  from{transform:translateY(0)}
-  to{transform:translateY(-4px)}
+@keyframes box5532-2{
+  9.090909%{transform:translate(0,0)}
+  18.181818%{transform:translate(12px,0)}
+  27.272727%{transform:translate(0,0)}
+  36.363636%{transform:translate(12px,0)}
+  45.454545%{transform:translate(12px,12px)}
+  54.545455%{transform:translate(12px,12px)}
+  63.636364%{transform:translate(12px,12px)}
+  72.727273%{transform:translate(12px,12px)}
+  81.818182%{transform:translate(0,12px)}
+  90.909091%{transform:translate(0,12px)}
+  100%{transform:translate(0,0)}
 }
-@keyframes mascot-blink{
-  0%, 72%{opacity:0}
-  78%, 88%{opacity:1}
-  100%{opacity:0}
+@keyframes box5532-3{
+  9.090909%{transform:translate(-12px,0)}
+  18.181818%{transform:translate(-12px,0)}
+  27.272727%{transform:translate(0,0)}
+  36.363636%{transform:translate(-12px,0)}
+  45.454545%{transform:translate(-12px,0)}
+  54.545455%{transform:translate(-12px,0)}
+  63.636364%{transform:translate(-12px,0)}
+  72.727273%{transform:translate(-12px,0)}
+  81.818182%{transform:translate(-12px,-12px)}
+  90.909091%{transform:translate(0,-12px)}
+  100%{transform:translate(0,0)}
+}
+@keyframes box5532-4{
+  9.090909%{transform:translate(-12px,0)}
+  18.181818%{transform:translate(-12px,0)}
+  27.272727%{transform:translate(-12px,-12px)}
+  36.363636%{transform:translate(0,-12px)}
+  45.454545%{transform:translate(0,0)}
+  54.545455%{transform:translate(0,-12px)}
+  63.636364%{transform:translate(0,-12px)}
+  72.727273%{transform:translate(0,-12px)}
+  81.818182%{transform:translate(-12px,-12px)}
+  90.909091%{transform:translate(-12px,0)}
+  100%{transform:translate(0,0)}
+}
+@keyframes box5532-5{
+  9.090909%{transform:translate(0,0)}
+  18.181818%{transform:translate(0,0)}
+  27.272727%{transform:translate(0,0)}
+  36.363636%{transform:translate(12px,0)}
+  45.454545%{transform:translate(12px,0)}
+  54.545455%{transform:translate(12px,0)}
+  63.636364%{transform:translate(12px,0)}
+  72.727273%{transform:translate(12px,0)}
+  81.818182%{transform:translate(12px,-12px)}
+  90.909091%{transform:translate(0,-12px)}
+  100%{transform:translate(0,0)}
+}
+@keyframes box5532-6{
+  9.090909%{transform:translate(0,0)}
+  18.181818%{transform:translate(-12px,0)}
+  27.272727%{transform:translate(-12px,0)}
+  36.363636%{transform:translate(0,0)}
+  45.454545%{transform:translate(0,0)}
+  54.545455%{transform:translate(0,0)}
+  63.636364%{transform:translate(0,0)}
+  72.727273%{transform:translate(0,12px)}
+  81.818182%{transform:translate(-12px,12px)}
+  90.909091%{transform:translate(-12px,0)}
+  100%{transform:translate(0,0)}
+}
+@keyframes box5532-7{
+  9.090909%{transform:translate(12px,0)}
+  18.181818%{transform:translate(12px,0)}
+  27.272727%{transform:translate(12px,0)}
+  36.363636%{transform:translate(0,0)}
+  45.454545%{transform:translate(0,-12px)}
+  54.545455%{transform:translate(12px,-12px)}
+  63.636364%{transform:translate(0,-12px)}
+  72.727273%{transform:translate(0,-12px)}
+  81.818182%{transform:translate(0,0)}
+  90.909091%{transform:translate(12px,0)}
+  100%{transform:translate(0,0)}
+}
+@keyframes box5532-8{
+  9.090909%{transform:translate(0,0)}
+  18.181818%{transform:translate(-12px,0)}
+  27.272727%{transform:translate(-12px,-12px)}
+  36.363636%{transform:translate(0,-12px)}
+  45.454545%{transform:translate(0,-12px)}
+  54.545455%{transform:translate(0,-12px)}
+  63.636364%{transform:translate(0,-12px)}
+  72.727273%{transform:translate(0,-12px)}
+  81.818182%{transform:translate(12px,-12px)}
+  90.909091%{transform:translate(12px,0)}
+  100%{transform:translate(0,0)}
+}
+@keyframes box5532-9{
+  9.090909%{transform:translate(-12px,0)}
+  18.181818%{transform:translate(-12px,0)}
+  27.272727%{transform:translate(0,0)}
+  36.363636%{transform:translate(-12px,0)}
+  45.454545%{transform:translate(0,0)}
+  54.545455%{transform:translate(0,0)}
+  63.636364%{transform:translate(-12px,0)}
+  72.727273%{transform:translate(-12px,0)}
+  81.818182%{transform:translate(-24px,0)}
+  90.909091%{transform:translate(-12px,0)}
+  100%{transform:translate(0,0)}
 }
 @media (prefers-reduced-motion: reduce){
-  .mascot,.mascot-sprite::after{animation:none}
+  .loader .box5532{animation:none}
 }
