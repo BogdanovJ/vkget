@@ -116,6 +116,7 @@ class BuildInfoTests(unittest.TestCase):
         self.assertIn('id="think"', html)
         self.assertIn("WORKING", html)
         self.assertIn('class="loader"', html)
+        self.assertIn("@keyframes box5532-1", html)
         self.assertIn("box5532", html)
         self.assertNotIn("mascot-sprite", html)
         self.assertIn('method !== "post"', html)
