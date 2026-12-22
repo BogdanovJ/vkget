@@ -116,8 +116,14 @@ class BuildInfoTests(unittest.TestCase):
         self.assertIn('id="think"', html)
         self.assertIn("WORKING", html)
         self.assertIn('class="loader"', html)
-        self.assertIn("@keyframes box5532-1", html)
         self.assertIn("box5532", html)
+        from pathlib import Path
+
+        css = (
+            Path(__file__).resolve().parents[1] / "app" / "static" / "app.css"
+        ).read_text()
+        self.assertIn("@keyframes box5532-1", css)
+        self.assertIn("0%{transform:translate(0,0)}", css)
         self.assertNotIn("mascot-sprite", html)
         self.assertIn('method !== "post"', html)
 

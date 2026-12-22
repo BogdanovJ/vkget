@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>{% block title %}VKGET{% endblock %}</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/app.css?v=3">
+  <link rel="stylesheet" href="/static/app.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -50,6 +50,13 @@
       const method = (form.getAttribute("method") || "get").toLowerCase();
       if (method !== "post") return;
       overlay.hidden = false;
+      overlay.querySelectorAll(".box5532").forEach(function (box) {
+        box.style.webkitAnimation = "none";
+        box.style.animation = "none";
+        void box.offsetWidth;
+        box.style.webkitAnimation = "";
+        box.style.animation = "";
+      });
     });
   })();
   </script>
